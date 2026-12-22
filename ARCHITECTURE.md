@@ -1,211 +1,114 @@
-# Aegis AI — System Architecture Specification
+# Aegis AI — System Architecture
 
-This document provides a comprehensive technical breakdown of **Aegis AI**, an open-source, local-first Windows AI companion.
+Open-source (Apache-2.0), local-first desktop assistant for **Windows,
+macOS and Linux**, by Mohammad Abu Kashreef — Code Elta6ur (كود التطور).
+Arabic/English, no mandatory subscription, no required paid API keys.
+This document describes what actually exists; planned work lives in
+[ROADMAP.md](ROADMAP.md).
 
----
-
-## 1. High-Level System Architecture
-
-Aegis AI is structured as a decoupled three-tier system designed for ultra-low latency, native operating system integration, and zero mandatory cloud dependencies.
+## Layers
 
 ```mermaid
 graph TD
-    subgraph Host["Windows Host Operating System"]
-        HK["Global Hotkeys<br>(Alt+Space / Win+Space)"] --> Tauri["Tauri Desktop Shell (Rust)"]
-        Tray["Windows System Tray"] --> Tauri
-        WinAPI["Windows APIs & UIAutomation"]
-    end
-
-    subgraph DesktopShell["Desktop Shell Layer"]
-        Tauri -->|"Spawns / Manages"| HUD["Companion HUD (React + TS)"]
-        Tauri -->|"Lifecycle Supervisor"| CoreDaemon["Aegis Core Daemon (Python 3.11)"]
-    end
-
-    subgraph FrontendHUD["Frontend UI (React 18 + Vite)"]
-        HUD -->|"User Input & Audio Stream"| WSClient["WebSocket Client"]
-        HUD -->|"Render"| UIComponents["Glassmorphic Overlay / Voice Waves / Tool Cards"]
-    end
-
-    subgraph CoreEngine["Aegis Core Python Daemon"]
-        WSGateway["FastAPI / WebSocket Gateway"]
-        AgentEngine["Agent Planner & ReAct Loop"]
-        AIRuntime["AI Runtime & Fallback Router"]
-        Automation["Windows Automation Engine"]
-        Memory["SQLite Local Memory & Vector Search"]
-        VoicePipeline["Faster-Whisper STT & Piper TTS"]
-        PluginRegistry["Dynamic Plugin Registry"]
-
-        WSGateway <--> AgentEngine
-        AgentEngine --> AIRuntime
-        AgentEngine --> Automation
-        AgentEngine --> Memory
-        AgentEngine --> PluginRegistry
-        WSGateway <--> VoicePipeline
-    end
-
-    subgraph AIRuntimeLayer["Zero-Cost AI Inference Matrix"]
-        AIRuntime -->|"Primary (Local)"| Ollama["Ollama (Llama 3 / Qwen / Mistral)"]
-        AIRuntime -.->|"Fallback 1 (Zero-Key Cloud)"| Pollinations["Pollinations AI Free Endpoint"]
-        AIRuntime -.->|"Fallback 2 (Free Open Inference)"| HFInference["HuggingFace Free Models"]
-        AIRuntime -.->|"Fallback 3 (High-Speed Free)"| GroqFree["Groq Free Tier"]
-    end
-
-    Automation --> WinAPI
-    Automation --> Playwright["Playwright Headless Browser"]
+    User([User]) -->|Alt+Space / tray / voice| Shell[Tauri 2 shell - Rust]
+    Shell --> HUD[React + TypeScript HUD]
+    Shell -->|supervises| Core[aegis-core - Python/FastAPI 127.0.0.1:8420]
+    HUD <-->|REST + WebSocket| Core
+    Core --> Router[AI runtime router]
+    Router --> Ollama[Local Ollama]
+    Router -.-> Free[Free zero-key fallback]
+    Core --> Tools[Desktop tools - per-OS adapters]
+    Core --> DB[(Local SQLite)]
+    Core --> Voice[Optional voice stack]
 ```
 
----
+### 1. Tauri 2 shell — `apps/desktop-ui/src-tauri` (Rust)
 
-## 2. Core Architectural Subsystems
+Owns everything native, identically on the three OSes:
 
-### 2.1 Tauri Desktop Shell (Host Layer)
-- **Role**: Native Windows entrypoint, global keyboard hook listener, and transparent window orchestrator.
-- **Process Management**: Supervises the background Python daemon lifecycle (`aegis-core`), guaranteeing clean process termination without zombie processes.
-- **Window Capabilities**:
-  - Borderless, frameless transparent overlay with glassmorphism (Windows 11 Mica / Acrylic effect).
-  - Multi-monitor coordinate detection, centering the HUD on the currently focused display.
-  - Global hotkeys (`Alt + Space`, `Win + Space`, or custom keys) registered via Windows low-level keyboard hooks.
-  - Native system tray integration with quick actions (mute, switch model, open settings, quit).
+- Overlay window (frameless, always-on-top, close = hide to tray).
+- System tray menu (Show / Restart core / Quit), left-click toggles.
+- Global **Alt+Space** summon. If another app owns the shortcut, the shell
+  logs it and the tray remains the entry point — never a hard failure.
+- Single-instance: a second launch summons the running overlay.
+- **Core supervision**: adopts an already-healthy core on port 8420 without
+  ever killing it; otherwise spawns the bundled `aegis-core` sidecar
+  (release) or `python -m aegis_core` (development), waits for
+  `GET /api/health`, restarts a crashed core at most 3 times, and stops a
+  core it spawned on quit. `AEGIS_CORE_BIN` overrides the binary;
+  `AEGIS_STORAGE_DIR` (set by the shell to the per-user app-data dir) keeps
+  all state out of the install directory.
+- Least-privilege webview capabilities (`capabilities/default.json`): the
+  HUD can only hide/show/focus/drag its own window. Tray, shortcut and
+  process control live in Rust, not in JavaScript.
 
-### 2.2 Frontend HUD (Presentation Layer)
-- **Technology**: React 18, TypeScript, Vite, TailwindCSS, Lucide-React.
-- **Key Responsibilities**:
-  - Sub-millisecond response to hotkey summon.
-  - Bidirectional WebSocket streaming for tokens, system status, and voice waveforms.
-  - Interactive Action Cards: Visual confirmation cards whenever the AI suggests mutating actions (e.g., closing an application, deleting a file).
-  - Voice Activity Visualizer: Real-time audio waveform animation during STT capture and TTS playback.
+The legacy Windows shell (`aegis.py`, pywebview + pystray + Win32 hotkey
+hooks) still works on Windows and is marker-gated so it never blocks
+macOS/Linux installs.
 
-### 2.3 Aegis Core Daemon (Intelligence & Automation Layer)
-- **Technology**: Python 3.11+, FastAPI, Uvicorn, AsyncIO.
-- **Components**:
-  1. **AI Runtime Router (`ai_runtime`)**:
-     - Evaluates local Ollama instance availability (`http://localhost:11434/api/tags`).
-     - Auto-discovers installed models (`llama3.2`, `qwen2.5`, `mistral`, `phi3`).
-     - Fallback chain: If Ollama is offline or uninstalled, seamlessly redirects prompt execution to free open inference APIs without interrupting the conversation.
-  2. **Agent Planner & Reasoning Loop (`agent`)**:
-     - Implements an asynchronous ReAct (Reason + Act) loop.
-     - Formats prompts, invokes registered tools, validates outputs, and feeds observations back to the LLM.
-     - Self-correction mechanism: If a tool fails with an error code, the agent analyzes the stack trace and re-plans alternative steps.
-  3. **Windows Automation Subsystem (`automation`)**:
-     - **Process Controller**: Enumerates running tasks, launches executables via Windows Shell, terminates processes safely.
-     - **Window Controller**: Finds window handles (`HWND`), brings windows to focus, minimizes, maximizes, and tiles applications.
-     - **Clipboard Controller**: Thread-safe Windows clipboard inspection and updates.
-     - **Browser Controller**: Playwright integration for Chromium navigation, form completion, and DOM data extraction.
-  4. **Local Memory & Database (`memory`)**:
-     - SQLite database with Write-Ahead Logging (`WAL` mode) for maximum concurrent read/write throughput.
-     - Stores session threads, structured message histories, tool execution logs, and system preferences.
-     - Context Window Manager: Truncates and summarizes long conversational histories to fit within local model context windows (e.g. 4k / 8k / 16k tokens).
-  5. **Voice Pipeline (`voice`)**:
-     - **STT (Speech-to-Text)**: Faster-Whisper running on CPU (INT8 quantization) or CUDA (FP16), converting user voice into text in near real-time.
-     - **TTS (Text-to-Speech)**: Piper TTS neural synthesis, generating high-clarity natural speech with zero external latency.
-  6. **Dynamic Plugin Registry (`plugins`)**:
-     - Standardized `BaseTool` specification.
-     - Automatic discovery of Python plugin scripts located in `plugins/` directory.
-     - Safety categorization: `READ_ONLY`, `MUTATING_SAFE`, and `RESTRICTED_CONFIRM`.
+### 2. HUD — `apps/desktop-ui` (React 18 + TypeScript + Vite)
 
----
+One UI for every OS and for the browser. It talks to the core at
+`http://127.0.0.1:8420` (REST + WebSocket); CORS allows the Tauri origins
+(`tauri://localhost`, `http://tauri.localhost`) and the Vite dev server.
+Dismissing the overlay uses the Tauri bridge when present, the pywebview
+bridge on legacy Windows, and the REST endpoint otherwise.
 
-## 3. Interaction Sequence: Summoning & Windows Automation
+### 3. Core — `backend/aegis_core` (Python 3.11+, FastAPI)
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User
-    participant Host as Windows OS
-    participant Shell as Tauri Desktop Shell
-    participant HUD as React Frontend HUD
-    participant Core as Aegis Core Daemon
-    participant Runtime as AI Runtime Router
-    participant Auto as Windows Automation
+- **Light cross-platform core** (`backend/requirements.txt`): API gateway,
+  agent/intent routing (Arabic + English), AI runtime router (local Ollama
+  first, free zero-key fallback), SQLite memory, document RAG, reminders,
+  plugin registry, desktop tools.
+- **Windows-only integrations are marker-gated**
+  (`sys_platform == "win32"`): pywebview, pystray, pycaw/comtypes volume,
+  winocr. Their code paths guard on platform and report unavailable
+  elsewhere instead of crashing imports.
+- **Optional voice stack** (`backend/requirements-voice.txt`):
+  faster-whisper STT, Piper/Edge TTS, ONNX wake word. The core imports and
+  runs without it; voice features report themselves unavailable.
+- Storage: `<repo>/storage` in source checkouts; per-user app-data when
+  frozen as a sidecar (`%APPDATA%\AegisAI`, `~/Library/Application
+  Support/AegisAI`, `$XDG_DATA_HOME/aegis-ai`).
 
-    User->>Host: Press Alt + Space
-    Host->>Shell: Low-level Keyboard Hook Triggered
-    Shell->>HUD: Show Window & Focus Input
-    HUD-->>User: Display Glassmorphic Search Bar
+## Packaging & CI
 
-    User->>HUD: Enter: "Launch Calculator and paste recent notes"
-    HUD->>Core: WebSocket message (type: "user_message")
-    Core->>Runtime: Send prompt + System Tool Schemas
-    Runtime-->>Core: Tool Call: launch_application(name="calc.exe")
-    
-    Core->>Auto: Execute launch_application("calc.exe")
-    Auto->>Host: CreateProcess("calc.exe")
-    Auto-->>Core: Result: {"status": "success", "pid": 14220}
-    
-    Core->>HUD: Send Action Card Notification ("Launched Calculator")
-    Core->>Runtime: Tool Observation Result
-    Runtime-->>Core: Final Response: "I have opened Windows Calculator for you."
-    Core->>HUD: Stream response tokens
-    HUD-->>User: Render completion message
-```
+- `scripts/build_sidecar.py` freezes the light core with PyInstaller into
+  `src-tauri/binaries/aegis-core-<target-triple>` (Tauri `externalBin`).
+  PyInstaller cannot cross-compile, so each OS runner builds its own.
+- CI (`.github/workflows/ci.yml`): Python tests + Tauri fmt/check/clippy on
+  Ubuntu/Windows/macOS, frontend type-check + build.
+- Release (`.github/workflows/release.yml`): pushing a `vX.Y.Z` tag builds
+  NSIS (Windows), DMG (macOS arm64 + x64), DEB + AppImage (Linux), then a
+  single publish job creates a draft GitHub Release with `SHA256SUMS.txt`.
+  Bundles are currently unsigned — see [docs/RELEASING.md](docs/RELEASING.md).
 
----
+## Security posture
 
-## 4. Zero API Keys & Autonomous Fallback Strategy
+- Core binds to `127.0.0.1` only by default; nothing leaves the machine
+  unless a feature the user enabled needs it (e.g. free-cloud fallback).
+- Destructive actions require confirmation; arbitrary shell execution is
+  blocked by default.
+- No telemetry, no account, no mandatory cloud. Memory is a local SQLite
+  database the user can inspect and delete.
 
-Aegis AI enforces an uncompromising **Zero API Keys Assumption**:
-
-| Priority | Provider | Protocol | Cost | Authentication |
-| :--- | :--- | :--- | :--- | :--- |
-| **1 (Default)** | **Ollama** | Local REST (`http://localhost:11434`) | Free / Local | None |
-| **2 (Fallback)** | **Pollinations AI** | Public REST (`https://text.pollinations.ai/`) | Free | None |
-| **3 (Fallback)** | **HuggingFace Public Endpoints** | Public REST | Free Tier | None / Optional |
-| **4 (Fallback)** | **Groq Free Tier** | OpenAI-compatible API | Free Tier | Free signup key |
-| **5 (Fallback)** | **Local llama.cpp** | Local binary / server | Free / Local | None |
-
-When a query is dispatched, the `AIRuntimeRouter` performs a health probe:
-1. Pings `http://localhost:11434/api/tags` with a 500ms timeout.
-2. If healthy, requests stream directly from the selected local model.
-3. If unreachable or error 503 is returned, the router automatically fails over to the next tier in the matrix and tags the response telemetry with `provider: fallback_pollinations`.
-4. The user is notified gracefully via the UI status badge, ensuring zero interrupted conversations.
-
----
-
-## 5. Security & Isolation Matrix
-
-| Capability | Risk Level | Protection Mechanism |
-| :--- | :--- | :--- |
-| Read active window title | Low | Safe Win32 `GetWindowText` call. Autonomous execution. |
-| Read/write clipboard | Medium | Thread-locked Win32 clipboard API. User visual indicator displayed. |
-| Launch whitelisted app | Medium | Process validation against known Windows executables. |
-| Terminate process | High | Requires explicit user confirmation card before `TerminateProcess`. |
-| Delete file / directory | High | Requires user confirmation; routes to Windows Recycle Bin when possible. |
-| Execute arbitrary shell command | Critical | Blocked by default unless "Developer Mode" is unlocked in settings with warning. |
-
----
-
-## 6. Directory Structure Overview
+## Repository map
 
 ```
 Aegis-AI/
-├── .github/                 # Workflows, issue templates, PR template
-├── docs/                    # Architecture, milestones, RFCs
-├── src-tauri/               # Tauri Rust container, hotkeys, tray, window configuration
-├── apps/
-│   └── desktop-ui/          # React 18, TypeScript, TailwindCSS HUD
+├── apps/desktop-ui/          # React HUD
+│   └── src-tauri/            # Tauri 2 shell (Rust) + capabilities + sidecar slot
 ├── backend/
-│   ├── aegis_core/          # Core Python daemon package
-│   │   ├── main.py          # FastAPI application & WebSocket server
-│   │   ├── config.py        # Settings, env management, constants
-│   │   ├── api/             # HTTP & WebSocket route handlers
-│   │   ├── agent/           # ReAct planner, agent loop, tool executor
-│   │   ├── ai_runtime/      # Ollama, Pollinations, free providers
-│   │   ├── automation/      # Windows API, UIAutomation, process controller
-│   │   ├── memory/          # SQLite database, session models, vector search
-│   │   ├── voice/           # Faster-Whisper STT & Piper TTS
-│   │   ├── plugins/         # BaseTool interface & dynamic plugin loader
-│   │   └── utils/           # Structured logging, Windows telemetry
-│   ├── tests/               # Pytest unit & integration test suite
-│   ├── requirements.txt     # Python dependencies
-│   └── pyproject.toml       # Python project metadata & tool configs
-├── scripts/                 # PowerShell dev & launch scripts
-├── README.md                # Project landing page
-├── ARCHITECTURE.md          # This architectural blueprint
-├── ROADMAP.md               # 12-month engineering plan
-├── CONTRIBUTING.md           # Developer guidelines
-├── SECURITY.md              # Vulnerability reporting & security model
-├── CHANGELOG.md             # Semantic version release log
-├── CODE_OF_CONDUCT.md       # Contributor Covenant 2.1
-└── LICENSE                  # Apache License 2.0
+│   ├── aegis_core/           # FastAPI core (agent, ai_runtime, automation,
+│   │                         #   desktop, memory, plugins, voice, api)
+│   ├── tests/
+│   ├── requirements.txt      # light cross-platform core
+│   ├── requirements-voice.txt# optional heavy voice stack
+│   └── requirements-dev.txt
+├── scripts/                  # sidecar build, env setup, legacy Windows tools
+├── docs/                     # RELEASING.md, landing page
+├── .github/workflows/        # ci.yml, release.yml, packages.yml
+├── aegis.py                  # legacy Windows entrypoint (pywebview shell)
+├── ARCHITECTURE.md / ROADMAP.md / README.md / CONTRIBUTING.md
+└── LICENSE                   # Apache-2.0
 ```
-

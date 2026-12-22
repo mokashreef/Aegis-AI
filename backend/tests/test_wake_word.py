@@ -2,8 +2,10 @@
 Unit and integration tests for the Aegis AI Wake Word Engine & Listener.
 """
 
-import numpy as np
 import pytest
+
+np = pytest.importorskip("numpy", reason="voice stack optional: requirements-voice.txt")
+pytest.importorskip("onnxruntime", reason="voice stack optional: requirements-voice.txt")
 from fastapi.testclient import TestClient
 from aegis_core.main import create_app
 from aegis_core.voice.wake_word import WakeWordEngine, WakeWordListener

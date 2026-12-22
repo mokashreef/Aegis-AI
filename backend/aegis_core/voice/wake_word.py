@@ -8,10 +8,17 @@ import queue
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 import httpx
-import numpy as np
-import onnxruntime as ort
+
+try:  # Optional voice stack (requirements-voice.txt); core must import without it.
+    import numpy as np
+    import onnxruntime as ort
+except Exception:  # pragma: no cover - exercised in light-core installs
+    np = None  # type: ignore[assignment]
+    ort = None  # type: ignore[assignment]
+
+VOICE_STACK_AVAILABLE = np is not None and ort is not None
 from aegis_core.config import settings
 from aegis_core.utils.logger import logger
 
@@ -31,13 +38,13 @@ class WakeWordEngine:
         self.default_model = default_model
         self.active_model = default_model
 
-        self._mel_session: Optional[ort.InferenceSession] = None
-        self._emb_session: Optional[ort.InferenceSession] = None
-        self._classifiers: Dict[str, ort.InferenceSession] = {}
+        self._mel_session: Optional[Any] = None
+        self._emb_session: Optional[Any] = None
+        self._classifiers: Dict[str, Any] = {}
 
         # Rolling state buffers
-        self._rolling_mel = np.zeros((76, 32, 1), dtype=np.float32)
-        self._rolling_emb = np.zeros((16, 96), dtype=np.float32)
+        self._rolling_mel = np.zeros((76, 32, 1), dtype=np.float32) if np is not None else None
+        self._rolling_emb = np.zeros((16, 96), dtype=np.float32) if np is not None else None
         self.is_initialized = False
 
     def ensure_models_downloaded(self) -> None:
@@ -65,6 +72,9 @@ class WakeWordEngine:
         """Loads ONNX inference sessions for feature extraction and active classifiers."""
         if self.is_initialized:
             return True
+        if not VOICE_STACK_AVAILABLE:
+            logger.info("Wake word unavailable: install backend/requirements-voice.txt.")
+            return False
 
         self.ensure_models_downloaded()
 
@@ -102,10 +112,12 @@ class WakeWordEngine:
 
     def reset_state(self) -> None:
         """Resets the rolling mel and embedding history buffers."""
-        self._rolling_mel.fill(0)
-        self._rolling_emb.fill(0)
+        if self._rolling_mel is not None:
+            self._rolling_mel.fill(0)
+        if self._rolling_emb is not None:
+            self._rolling_emb.fill(0)
 
-    def process_frame(self, audio_chunk: np.ndarray, silence_threshold: float = 0.003) -> Dict[str, float]:
+    def process_frame(self, audio_chunk: Any, silence_threshold: float = 0.003) -> Dict[str, float]:
         """
         Processes a single 80ms audio frame (1280 samples at 16kHz float32).
         Returns confidence scores for all loaded keyword classifiers.

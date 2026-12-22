@@ -7,6 +7,8 @@ Covers Issue #13:
 """
 
 from unittest.mock import MagicMock, patch
+import sys
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -258,6 +260,7 @@ async def test_launch_app_tool_website_fallback():
         assert any(x in urllib.parse.unquote_plus(res.data["url"]) for x in ["كود التطور.net", "code-elta6ur.net"])
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows registry startup")
 def test_windows_startup_manager():
     """Verify WindowsStartupManager registration, enable, disable, and toggle."""
     from aegis_core.desktop.startup import WindowsStartupManager

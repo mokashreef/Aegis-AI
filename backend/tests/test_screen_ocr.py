@@ -31,6 +31,7 @@ async def test_ocr_engine_language_resolution():
 
 @pytest.mark.asyncio
 async def test_ocr_engine_extract_text_mocked():
+    pytest.importorskip("winocr", reason="Windows OCR engine")
     engine = ScreenOCREngine()
     test_img = Image.new("RGB", (200, 100), color=(255, 255, 255))
 
@@ -58,6 +59,7 @@ async def test_ocr_engine_extract_text_mocked():
 
 @pytest.mark.asyncio
 async def test_ocr_engine_error_handling():
+    pytest.importorskip("winocr", reason="Windows OCR engine")
     engine = ScreenOCREngine()
     test_img = Image.new("RGB", (100, 50), color=(0, 0, 0))
 

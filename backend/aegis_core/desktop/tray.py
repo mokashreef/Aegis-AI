@@ -4,10 +4,13 @@ Manages the notification area icon, right-click context menu,
 quick overlay summon, wake word toggling, and clean background daemon lifecycle.
 """
 
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 import webbrowser
 from PIL import Image, ImageDraw
-import pystray
+try:
+    import pystray
+except Exception:  # pragma: no cover - Tauri tray replaces this off-Windows
+    pystray = None  # type: ignore[assignment]
 from aegis_core.config import settings
 from aegis_core.utils.logger import logger
 
@@ -82,7 +85,7 @@ class TrayIconManager:
     ):
         self.overlay_manager = overlay_manager
         self.on_quit = on_quit
-        self._icon: Optional[pystray.Icon] = None
+        self._icon: Optional[Any] = None
         self._is_running: bool = False
 
     @property
@@ -155,8 +158,10 @@ class TrayIconManager:
         elif self.overlay_manager:
             self.overlay_manager.quit()
 
-    def build_menu(self) -> pystray.Menu:
-        """Constructs the native right-click tray context menu."""
+    def build_menu(self) -> Any:
+        """Constructs the native right-click tray context menu (None off-Windows)."""
+        if pystray is None:
+            return None
         return pystray.Menu(
             pystray.MenuItem("Show Aegis AI (Alt+Space)", self._on_show, default=True),
             pystray.Menu.SEPARATOR,
@@ -179,6 +184,9 @@ class TrayIconManager:
         """Starts the system tray icon detached on its own background thread."""
         if self._is_running:
             return True
+        if pystray is None:
+            logger.info("pystray unavailable; Tauri shell owns the tray on this platform.")
+            return False
 
         try:
             img = get_tray_icon_image()

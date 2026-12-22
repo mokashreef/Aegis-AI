@@ -286,8 +286,14 @@ export const CompanionOverlay: React.FC = () => {
   }, []);
 
   const dismissOverlay = () => {
-    // @ts-expect-error pywebview JS bridge
-    if (window.pywebview?.api?.hide) {
+    // Tauri shell (Windows/macOS/Linux) exposes a global bridge.
+    const tauri = (window as unknown as {
+      __TAURI__?: { core?: { invoke?: (cmd: string) => Promise<unknown> } };
+    }).__TAURI__;
+    if (tauri?.core?.invoke) {
+      tauri.core.invoke("hide_overlay_command").catch(() => {});
+      // @ts-expect-error pywebview JS bridge (legacy Windows shell)
+    } else if (window.pywebview?.api?.hide) {
       // @ts-expect-error pywebview JS bridge
       window.pywebview.api.hide();
     } else {

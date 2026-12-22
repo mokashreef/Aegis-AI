@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aegis-core"
-version = "0.1.0-alpha"
-description = "Autonomous, local-first Windows AI companion daemon and automation core."
+version = "1.1.0"
+description = "Autonomous, local-first desktop AI companion core for Windows, macOS and Linux."
 readme = "../README.md"
 authors = [
-    { name = "Mokashreef & Aegis AI Contributors", email = "maintainers@aegis-ai.local" }
+    { name = "Mohammad Abu Kashreef & Aegis AI Contributors" }
 ]
 license = { text = "Apache-2.0" }
 classifiers = [
@@ -16,14 +16,15 @@ classifiers = [
     "Intended Audience :: End Users/Desktop",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: Microsoft :: Windows",
-    "Operating System :: Microsoft :: Windows :: Windows 10",
-    "Operating System :: Microsoft :: Windows :: Windows 11",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Topic :: Desktop Environment",
     "Topic :: Scientific/Engineering :: Artificial Intelligence"
 ]
+# Light cross-platform core. Keep in sync with requirements.txt.
 dependencies = [
     "fastapi>=0.110.0",
     "uvicorn[standard]>=0.28.0",
@@ -31,16 +32,29 @@ dependencies = [
     "pydantic-settings>=2.2.0",
     "websockets>=12.0",
     "httpx>=0.27.0",
-    "psutil>=5.9.8",
     "aiofiles>=23.2.1",
-    "pywebview>=6.0.0",
-    "pystray>=0.19.5",
+    "python-multipart>=0.0.9",
+    "pypdf>=5.0.0",
+    "pyyaml>=6.0.1",
+    "psutil>=5.9.8",
     "Pillow>=10.0.0",
-    "sounddevice>=0.5.0",
-    "onnxruntime>=1.18.0"
+    "mss>=9.0.0",
+    "pywebview>=6.0.0; sys_platform == 'win32'",
+    "pystray>=0.19.5; sys_platform == 'win32'",
+    "pycaw>=2024.0.0; sys_platform == 'win32'",
+    "comtypes>=1.4.0; sys_platform == 'win32'",
+    "winocr>=0.0.15; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
+voice = [
+    "faster-whisper>=1.0.0",
+    "edge-tts>=6.1.0",
+    "piper-tts>=1.2.0",
+    "sounddevice>=0.5.0",
+    "onnxruntime>=1.18.0",
+    "numpy>=1.26.0",
+]
 dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.23.0",
@@ -58,4 +72,3 @@ python_files = ["test_*.py"]
 max-line-length = 120
 exclude = [".venv", "venv", "__pycache__", ".git", "build", "dist"]
 ignore = ["E203", "W503", "W391"]
-

@@ -1,6 +1,6 @@
 # Contributing to Aegis AI
 
-First off, thank you for considering contributing to **Aegis AI**! Our mission is to build the premier open-source, local-first Windows AI companion that empowers users with intelligent assistance, deep desktop automation, and zero mandatory subscription fees or API keys.
+First off, thank you for considering contributing to **Aegis AI**! Our mission is to build the premier open-source, local-first desktop AI companion for Windows, macOS and Linux that empowers users with intelligent assistance, deep desktop automation, and zero mandatory subscription fees or API keys.
 
 ---
 
@@ -17,7 +17,7 @@ By participating in this project, you agree to abide by our [Code of Conduct](CO
    - No mock placeholders.
    - No `TODO` comments left behind in merged pull requests.
    - No pseudo-code.
-   - Strict typing across Python (`mypy` / Pydantic) and TypeScript.
+   - Typed Python (Pydantic models, annotations) and strict TypeScript.
    - Comprehensive error handling with graceful fallbacks.
 3. **GitHub as the Source of Truth**:
    - Every significant PR must reference an existing GitHub Issue or RFC.
@@ -28,7 +28,7 @@ By participating in this project, you agree to abide by our [Code of Conduct](CO
 ## Development Environment Setup
 
 ### Prerequisites
-- **Operating System**: Windows 10/11 (64-bit)
+- **Operating System**: Windows 10/11, macOS 11+, or modern Linux (64-bit). Linux needs the Tauri system dependencies (WebKitGTK 4.1 etc.) — see the CI workflow.
 - **Python**: 3.11+
 - **Node.js**: 20+ (Node 22 LTS or Node 24 recommended)
 - **Git**: 2.40+
@@ -39,7 +39,7 @@ By participating in this project, you agree to abide by our [Code of Conduct](CO
 ```powershell
 # Clone the repository
 git clone git@github.com:mokashreef/Aegis-AI.git
-cd "Aegis AI"
+cd Aegis-AI
 
 # Create a feature branch
 git checkout -b feat/my-awesome-feature
@@ -53,15 +53,17 @@ python -m venv .venv
 
 # Upgrade pip and install development dependencies
 pip install --upgrade pip
-pip install -r backend/requirements.txt
-pip install pytest pytest-asyncio pytest-cov flake8
+pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+# Optional heavy voice stack:
+pip install -r backend/requirements-voice.txt
 ```
 
 ### Frontend UI Setup
 ```powershell
 cd apps/desktop-ui
-npm install
-npm run dev
+npm ci
+npm run tauri -- dev   # desktop shell + supervised Python core
+# or UI only: npm run dev
 ```
 
 ---
@@ -107,7 +109,7 @@ npm run build
 
 1. Open an issue first to discuss non-trivial features or architectural changes.
 2. Fill out the [Pull Request Template](.github/PULL_REQUEST_TEMPLATE.md) completely.
-3. Ensure CI passes on all matrices (Ubuntu and Windows).
+3. Ensure CI passes on all matrices (Python + Tauri on Ubuntu, Windows and macOS; frontend on Ubuntu).
 4. A maintainer will review your code for architectural consistency, safety, and performance.
 5. Once approved, commits are squash-merged or rebased into `main`.
 

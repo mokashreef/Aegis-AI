@@ -1,0 +1,10 @@
+# Aegis AI optional voice stack — heavy, opt-in.
+# Install on top of requirements.txt for local STT/TTS/wake-word:
+#   pip install -r backend/requirements.txt -r backend/requirements-voice.txt
+# The core runs without these; voice features report themselves unavailable.
+faster-whisper>=1.0.0
+edge-tts>=6.1.0
+piper-tts>=1.2.0
+sounddevice>=0.5.0
+onnxruntime>=1.18.0
+numpy>=1.26.0

@@ -1,6 +1,6 @@
 # Aegis AI — 12-Month Product & Engineering Roadmap
 
-This roadmap details the strategic vision and quarterly execution milestones for **Aegis AI** over the next 12 months. Aegis AI is built to be the premier open-source, local-first Windows AI companion—designed for permanence, zero vendor lock-in, and deep operating system integration.
+This roadmap details the strategic vision and quarterly execution milestones for **Aegis AI** over the next 12 months. Aegis AI is built to be the premier open-source, local-first desktop AI companion for Windows, macOS and Linux—designed for permanence, zero vendor lock-in, and deep operating system integration.
 
 ```mermaid
 flowchart LR
@@ -16,14 +16,14 @@ flowchart LR
 **Objective**: Deliver a rock-solid, production-grade desktop companion that runs 100% locally with zero paid API keys, binds to global Windows hotkeys, and supports conversational chat, voice interaction, and foundational system tools.
 
 ### Key Deliverables:
-- [x] **Project Scaffolding & CI/CD**: Clean repository layout, automated GitHub Actions testing across Windows and Linux, flake8 linting, and TypeScript type-checking.
+- [x] **Project Scaffolding & CI/CD**: Clean repository layout, GitHub Actions matrix (Python + Tauri on Windows/macOS/Linux, frontend build), flake8 gate, TypeScript type-checking.
 - [x] **Zero-Cost AI Runtime Engine**:
   - Local Ollama orchestrator with automatic model detection (e.g., Llama 3, Qwen 2.5, Phi-3).
   - Resilient fallback chain to free public endpoints (Pollinations AI, HuggingFace Inference, Groq free tier).
   - Unified streaming interface with automatic reconnection and graceful error degradation.
-- [x] **Desktop Overlay & Hotkey Architecture**:
-  - Tauri-based ultra-lightweight Windows desktop window with transparent overlay and system tray daemon.
-  - Global hotkeys (`Alt + Space`, `Win + Space`) with customizable keybinding profiles.
+- [x] **Desktop Overlay & Hotkey Architecture** (Phase 1 cross-platform foundation):
+  - Tauri 2 shell in `apps/desktop-ui/src-tauri`: overlay window, system tray, single-instance, Python-core supervision (sidecar in releases, `python -m aegis_core` in dev).
+  - Global `Alt + Space` summon on all three OSes (customizable profiles: later phase; legacy Windows shell keeps its recorder).
   - React + TypeScript HUD interface with responsive animations, keyboard navigation, and theme customization.
 - [x] **Local Memory & Persistence**:
   - SQLite local database for conversations, user preferences, and interaction logs.
@@ -107,3 +107,25 @@ flowchart LR
 
 Every milestone corresponds to a designated tracking directory in `docs/milestones/` and associated GitHub Project boards. Releases are tagged and published with full changelog provenance.
 
+
+---
+
+## 🖥️ Cross-Platform Phases (after Phase 1 foundation)
+
+Phase 1 (done): Tauri 2 shell, split dependencies, 3-OS CI, tag-driven
+unsigned release bundles with checksums. Next, in order:
+
+- [ ] **Phase 2 — Per-OS automation adapters**: clipboard, volume/brightness,
+  media keys, window control and OCR behind one interface with Windows /
+  macOS / Linux implementations (today several tools are Windows-only and
+  report unavailable elsewhere).
+- [ ] **Phase 3 — Voice everywhere**: wake word + Arabic/English STT/TTS as an
+  opt-in signed download, not baked into the light core.
+- [ ] **Phase 4 — Vision & computer use**: screen understanding and
+  permission-gated multi-step actions on all three OSes.
+- [ ] **Phase 5 — Agent platform**: MCP client/server, sandboxed plugins with
+  declared permissions, model routing (local Ollama/llama.cpp first, BYOK
+  OpenAI-compatible optional).
+- [ ] **Phase 6 — Trusted distribution**: paid code signing + macOS
+  notarization, Tauri updater with signed artifacts, Winget/MSIX, Homebrew
+  cask, Flathub. Blocked on funding for signing certificates, not on code.

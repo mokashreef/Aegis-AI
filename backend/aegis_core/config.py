@@ -3,6 +3,8 @@ Aegis AI - Application Configuration & Environment Management.
 Adheres strictly to the Zero API Keys Assumption while providing flexible local configuration.
 """
 
+import os
+import sys
 from pathlib import Path
 from typing import List
 from pydantic import Field
@@ -12,7 +14,31 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Project Root Resolution
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BACKEND_DIR.parent
-STORAGE_DIR = PROJECT_ROOT / "storage"
+
+
+def _default_storage_dir() -> Path:
+    """Writable per-user storage on every OS.
+
+    Source checkouts keep the historical ``<repo>/storage`` layout. A frozen
+    sidecar (PyInstaller, shipped inside the Tauri bundle) must never write
+    into the install directory, so it uses the platform data directory.
+    ``AEGIS_STORAGE_DIR`` always wins (the Tauri shell passes its app-data dir).
+    """
+    override = os.environ.get("AEGIS_STORAGE_DIR")
+    if override:
+        return Path(override).expanduser()
+    if getattr(sys, "frozen", False):
+        if sys.platform == "win32":
+            base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+            return base / "AegisAI"
+        if sys.platform == "darwin":
+            return Path.home() / "Library" / "Application Support" / "AegisAI"
+        xdg = os.environ.get("XDG_DATA_HOME")
+        return (Path(xdg) if xdg else Path.home() / ".local" / "share") / "aegis-ai"
+    return PROJECT_ROOT / "storage"
+
+
+STORAGE_DIR = _default_storage_dir()
 LOGS_DIR = STORAGE_DIR / "logs"
 
 
@@ -41,6 +67,8 @@ class Settings(BaseSettings):
             "http://127.0.0.1:5173",
             "http://localhost:8420",
             "tauri://localhost",
+            "http://tauri.localhost",
+            "https://tauri.localhost",
         ],
         description="Allowed CORS origins for the frontend HUD and desktop wrapper",
     )

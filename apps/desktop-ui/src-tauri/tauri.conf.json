@@ -40,8 +40,7 @@
       "binaries/aegis-core"
     ],
     "icon": [
-      "../../../assets/icon.png",
-      "../../../assets/icon.ico"
+      "../../../assets/icon.png"
     ],
     "linux": {
       "deb": {

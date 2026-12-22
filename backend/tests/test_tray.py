@@ -3,7 +3,9 @@ Aegis AI - Unit Tests for Native System Tray Companion Icon & Background Daemon 
 """
 
 from unittest.mock import MagicMock, patch
+import pytest
 from PIL import Image
+from aegis_core.desktop import tray as tray_module
 from aegis_core.desktop.tray import (
     TrayIconManager,
     generate_shield_icon,
@@ -32,6 +34,7 @@ def test_get_tray_icon_image():
     assert img.size[0] > 0 and img.size[1] > 0
 
 
+@pytest.mark.skipif(tray_module.pystray is None, reason="pystray legacy tray is Windows-only; Tauri owns tray elsewhere")
 def test_tray_manager_initialization_and_menu():
     """Verify tray manager initializes with correct properties and menu items."""
     mock_overlay = MagicMock()

@@ -1,0 +1,125 @@
+name: Release
+
+# Tag-driven desktop bundles for Windows / macOS / Linux.
+# Bundles are UNSIGNED (no paid Apple/Microsoft signing yet): Windows shows
+# SmartScreen and macOS Gatekeeper warns on first launch. SHA256SUMS.txt is
+# published with every release so users can verify downloads. See
+# docs/RELEASING.md.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-version:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag must equal tauri.conf.json version
+        run: |
+          V="$(jq -r .version apps/desktop-ui/src-tauri/tauri.conf.json)"
+          test "v$V" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$V"; exit 1; }
+
+  build:
+    needs: verify-version
+    name: Bundle (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, bundles: "deb,appimage" }
+          - { label: windows-x64, os: windows-2022, target: x86_64-pc-windows-msvc, bundles: "nsis" }
+          - { label: macos-arm64, os: macos-15, target: aarch64-apple-darwin, bundles: "dmg" }
+          - { label: macos-x64, os: macos-15-intel, target: x86_64-apple-darwin, bundles: "dmg" }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Linux system dependencies (Tauri 2 / WebKitGTK 4.1)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop-ui/package-lock.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./apps/desktop-ui/src-tauri -> target"
+          shared-key: ${{ matrix.label }}
+      # PyInstaller cannot cross-compile; the sidecar is built natively here.
+      - name: Build Python core sidecar (native)
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt pyinstaller
+          python scripts/build_sidecar.py --target ${{ matrix.target }}
+      # The committed icon is 64x64; bundlers (especially macOS .icns) need a
+      # large source. Upscale the existing artwork in the runner only.
+      - name: Prepare bundle icon from existing artwork
+        shell: bash
+        run: |
+          python - <<'PY'
+          from PIL import Image
+          img = Image.open("assets/icon.png").convert("RGBA")
+          img.resize((1024, 1024), Image.LANCZOS).save("assets/icon.png")
+          PY
+      - name: Install frontend dependencies
+        working-directory: apps/desktop-ui
+        run: npm ci
+      - name: Tauri bundle (unsigned)
+        working-directory: apps/desktop-ui
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-${{ matrix.label }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            apps/desktop-ui/src-tauri/target/${{ matrix.target }}/release/bundle/**/*.deb
+            apps/desktop-ui/src-tauri/target/${{ matrix.target }}/release/bundle/**/*.AppImage
+            apps/desktop-ui/src-tauri/target/${{ matrix.target }}/release/bundle/**/*-setup.exe
+            apps/desktop-ui/src-tauri/target/${{ matrix.target }}/release/bundle/**/*.dmg
+
+  publish:
+    # Atomic release: if any OS build fails, nothing is published.
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bundle-*
+          merge-multiple: true
+          path: dist-assets
+      - name: Checksums
+        run: |
+          ls -la dist-assets
+          cd dist-assets && sha256sum -- * > ../SHA256SUMS.txt && cat ../SHA256SUMS.txt
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist-assets/* SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Aegis AI $GITHUB_REF_NAME" \
+            --draft \
+            --generate-notes

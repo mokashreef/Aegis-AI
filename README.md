@@ -2,24 +2,24 @@
 
 # 🛡️ Aegis AI
 
-### The Autonomous, Local-First Windows AI Companion & Desktop Copilot
+### The Autonomous, Local-First Desktop AI Companion for Windows, macOS & Linux
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6?logo=windows&logoColor=white)](https://www.microsoft.com/windows)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-success?logo=github)](https://github.com/mokashreef/Aegis-AI/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0ea5e9)](#-download--installation)
+[![Release](https://img.shields.io/github/v/release/mokashreef/Aegis-AI?logo=github)](https://github.com/mokashreef/Aegis-AI/releases/latest)
 [![GitHub Packages](https://img.shields.io/badge/Packages-GHCR%20%7C%20npm-purple?logo=github)](https://github.com/users/mokashreef/packages?repo_name=Aegis-AI)
 [![Landing Page](https://img.shields.io/badge/Website-GitHub%20Pages-blue?logo=google-chrome&logoColor=white)](https://mokashreef.github.io/Aegis-AI/)
 [![Code Evolution](https://img.shields.io/badge/Developed%20By-كود%20التطور-0ea5e9)](https://mohammad.code-elta6ur.com/)
 [![CI/CD](https://github.com/mokashreef/Aegis-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/mokashreef/Aegis-AI/actions)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Desktop Engine](https://img.shields.io/badge/Desktop-Native%20WebView2-0078D6?logo=microsoft)](backend/aegis_core/desktop/window.py)
+[![Desktop Engine](https://img.shields.io/badge/Desktop-Tauri%202-FFC131?logo=tauri&logoColor=black)](apps/desktop-ui/src-tauri)
 [![Frontend](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![Ollama](https://img.shields.io/badge/AI%20Runtime-Local%20Ollama%20First-white?logo=ollama&logoColor=black)](https://ollama.com/)
 [![Zero API Keys](https://img.shields.io/badge/API%20Keys-Zero%20Required-brightgreen)](#-zero-api-keys-guarantee)
 
 <br />
 
-**Aegis AI** is a native, privacy-first desktop companion for Windows 10/11, developed by **Eng. Mohammad Abu Kashreef (المهندس محمد أبو خشريف)** and powered by **Code Evolution (كود التطور)**.  
+**Aegis AI** is a native, privacy-first desktop companion for Windows, macOS and Linux (Tauri 2 shell; the legacy Windows pywebview shell remains available), developed by **Eng. Mohammad Abu Kashreef (المهندس محمد أبو خشريف)** and powered by **Code Evolution (كود التطور)**.  
 Summoned instantly via a customizable global hotkey (default **`Alt + Space`**), Aegis AI operates with **zero mandatory subscriptions**, **zero required paid API keys**, and **100% local privacy**.
 
 <br />
@@ -190,14 +190,14 @@ Aegis AI operates out-of-the-box without requiring subscriptions, credit cards, 
 
 ```mermaid
 graph TD
-    User([User]) <-->|Custom Hotkey / Voice / Tray| Shell[Native Windows Shell - AegisAI.exe]
+    User([User]) <-->|Alt+Space / Voice / Tray| Shell[Tauri 2 Shell - Windows/macOS/Linux]
     Shell <--> HUD[React 18 + TypeScript Overlay HUD]
     HUD <-->|FastAPI WebSocket & REST| Core[Aegis Core Daemon - 127.0.0.1:8420]
     
     subgraph Core Engine
         Core --> Router[AI Runtime Router]
         Core --> Intent[Arabic Spoken NLP & Intent Engine]
-        Core --> WinTools[Windows Automation - Volume, Brightness, Screen Capture]
+        Core --> WinTools[Desktop Automation - per-OS adapters]
         Core --> Voice[Faster-Whisper STT / Edge Neural TTS / ONNX Wake Word]
         Core --> DB[(Local SQLite WAL Storage)]
     end
@@ -222,9 +222,10 @@ graph TD
 ### Option 2: Run from Source (Developers)
 
 #### Prerequisites
-- **Windows 10 or 11** (64-bit)
+- **Windows 10/11, macOS 11+, or a modern Linux desktop** (64-bit)
 - **Python 3.11+** added to PATH ([python.org](https://www.python.org/downloads/))
-- **Node.js 20+** ([nodejs.org](https://nodejs.org/))
+- **Node.js 22+** ([nodejs.org](https://nodejs.org/))
+- **Rust stable** for the Tauri shell ([rustup.rs](https://rustup.rs)); Linux also needs the [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/)
 - **Ollama** (Recommended for offline inference): [ollama.com](https://ollama.com)
 
 #### 1. Clone the Repository
@@ -239,13 +240,14 @@ cd "Aegis-AI"
 ```
 
 #### 3. Start the Desktop Companion
-```powershell
-# Launch via native executable:
-.\AegisAI.exe
-
-# Or launch directly via Python:
-python aegis.py
+```bash
+# Cross-platform Tauri shell (supervises the Python core automatically):
+pip install -r backend/requirements.txt
+cd apps/desktop-ui && npm ci && npm run tauri -- dev
 ```
+
+On Windows the legacy shell still works: `.\AegisAI.exe` or `python aegis.py`.
+Optional local voice stack: `pip install -r backend/requirements-voice.txt`.
 
 ---
 
@@ -306,9 +308,9 @@ python aegis.py
 ## 🧪 Quality Assurance & Continuous Integration
 
 Aegis AI uses automated testing and continuous integration via **GitHub Actions**:
-- **102+ Unit & Integration Tests**: Comprehensive tests covering desktop hotkeys, Win32 hooks, process orchestration, audio pipeline, and settings.
-- **0 Flake8 Lint Warnings**: Clean, strictly compliant Python codebase.
-- **Strict TypeScript & Vite Production Builds**: Pre-validated React 18 HUD bundle.
+- **Python tests on Windows, macOS and Linux** in CI (Windows-only and voice-stack tests skip explicitly where they cannot run).
+- **Frontend type-check + production build**, and **Tauri shell fmt/check/clippy** on all three OSes.
+- Release bundles are built per-OS by GitHub Actions with SHA-256 checksums (currently unsigned — see [docs/RELEASING.md](docs/RELEASING.md)).
 
 To run the test suite locally:
 ```powershell
@@ -329,7 +331,9 @@ flake8 backend aegis.py --max-line-length=120
 - [x] **Phase 19**: Smart Reminders, Timers & Native Windows System Alerts (SQLite persistence, 0.0% CPU daemon).
 - [x] **Phase 20**: Global Media Playback Controls (Hardware Multimedia keys for Spotify, YouTube, VLC).
 - [ ] **Phase 21**: Windows UI Automation (Accessible Desktop UI tree interaction).
+- [x] **Phase 23**: Cross-platform foundation — Tauri 2 shell (tray, Alt+Space, single-instance, core supervision), split dependencies, 3-OS CI + tag release pipeline.
 - [ ] **Phase 22**: Winget & MSIX Windows Installer Distribution.
+- [ ] **Next**: per-OS automation adapters, signed/notarized releases, MCP + plugin sandbox. See [ROADMAP.md](ROADMAP.md).
 
 ---
 

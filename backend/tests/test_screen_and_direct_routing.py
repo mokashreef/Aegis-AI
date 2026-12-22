@@ -5,6 +5,7 @@ and Silent Background Execution.
 """
 
 import subprocess
+import sys
 from aegis_core.automation.intent_router import (
     IntentRouter,
     UserIntent,
@@ -76,6 +77,7 @@ def test_resolve_app_name_precision():
     assert resolve_app_name("الاكسل") == "excel"
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="CREATE_NO_WINDOW is Windows-only")
 def test_silent_execution_flags():
     """Verify that CREATE_NO_WINDOW constant is defined and valid on Windows."""
     assert hasattr(subprocess, "CREATE_NO_WINDOW")

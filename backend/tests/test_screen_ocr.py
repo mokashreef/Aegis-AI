@@ -31,6 +31,7 @@ async def test_ocr_engine_language_resolution():
 
 @pytest.mark.asyncio
 async def test_ocr_engine_extract_text_mocked():
+    pytest.importorskip("winocr", reason="Windows OCR engine")
     engine = ScreenOCREngine()
     test_img = Image.new("RGB", (200, 100), color=(255, 255, 255))
 
@@ -43,9 +44,14 @@ async def test_ocr_engine_extract_text_mocked():
     mock_res.text = "مرحباً بكم في نظام Aegis AI\nNative Windows OCR Engine"
     mock_res.lines = [mock_line_1, mock_line_2]
 
-    with patch("winocr.recognize_pil", new_callable=AsyncMock) as mock_recognize:
-        mock_recognize.return_value = mock_res
-        res = await engine.extract_text(image_or_path=test_img, lang="ar-SA")
+    # Isolate from the host's installed OCR language packs: CI runners
+    # typically ship en-US only, so resolve_language("ar-SA") would fall
+    # back to en-US and the language assertion below would depend on the
+    # machine instead of the code under test.
+    with patch.object(engine, "get_available_languages", return_value=["ar-SA", "en-US"]):
+        with patch("winocr.recognize_pil", new_callable=AsyncMock) as mock_recognize:
+            mock_recognize.return_value = mock_res
+            res = await engine.extract_text(image_or_path=test_img, lang="ar-SA")
 
         assert res["success"] is True
         assert "Aegis AI" in res["text"]
@@ -58,6 +64,7 @@ async def test_ocr_engine_extract_text_mocked():
 
 @pytest.mark.asyncio
 async def test_ocr_engine_error_handling():
+    pytest.importorskip("winocr", reason="Windows OCR engine")
     engine = ScreenOCREngine()
     test_img = Image.new("RGB", (100, 50), color=(0, 0, 0))
 

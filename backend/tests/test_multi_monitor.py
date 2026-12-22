@@ -4,6 +4,7 @@ Verifies EnumDisplayMonitors enumeration, DPI discovery, multi-monitor snapping,
 virtual desktop switching, and bilingual intent routing (resolving Issue #4).
 """
 
+import sys
 from unittest.mock import patch
 import pytest
 from aegis_core.automation.intent_router import IntentRouter, UserIntent
@@ -32,6 +33,7 @@ def test_window_manager_get_monitors():
         assert m["work_area"]["h"] > 0
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 MoveWindow")
 def test_move_window_to_monitor_mocked():
     mock_monitors = [
         {
@@ -93,6 +95,7 @@ def test_snap_window_with_monitor_parameter():
         assert res["success"] is True
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 keybd_event")
 def test_virtual_desktop_controls():
     with patch("ctypes.windll.user32.keybd_event") as mock_keybd:
         # 1. Next desktop

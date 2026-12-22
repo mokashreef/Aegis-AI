@@ -5,13 +5,27 @@ repositionable, multi-monitor centered glassmorphic desktop companion.
 """
 
 import ctypes
-from ctypes import wintypes
-from typing import Dict, Optional
-import webview
+import sys
+from typing import Any, Dict, Optional
+
+try:  # Windows-only legacy shell; the Tauri shell is the cross-platform one.
+    import webview
+except Exception:  # pragma: no cover - exercised on macOS/Linux
+    webview = None  # type: ignore[assignment]
+
+try:
+    from ctypes import wintypes
+except Exception:  # pragma: no cover - non-Windows fallback types
+    class wintypes:  # type: ignore[no-redef]
+        DWORD = ctypes.c_ulong
+        LONG = ctypes.c_long
+
+
 from aegis_core.config import settings
 from aegis_core.utils.logger import logger
 
-user32 = ctypes.windll.user32
+IS_WINDOWS = sys.platform == "win32"
+user32 = ctypes.windll.user32 if IS_WINDOWS and hasattr(ctypes, "windll") else None
 
 # Set Windows AppUserModelID on Windows so the shell groups the window under Aegis AI
 if ctypes and hasattr(ctypes, "windll"):
@@ -45,6 +59,9 @@ class MONITORINFO(ctypes.Structure):
 
 def get_active_monitor_bounds(width: int = 760, height: int = 620) -> Dict[str, int]:
     """Computes window coordinates centered on the active display where user cursor is located."""
+    if user32 is None:
+        # Non-Windows: the Tauri shell owns placement; return sane defaults.
+        return {"x": 0, "y": 0, "width": width, "height": height}
     pt = POINT()
     user32.GetCursorPos(ctypes.byref(pt))
     h_monitor = user32.MonitorFromPoint(pt, 2)  # MONITOR_DEFAULTTONEAREST
@@ -103,7 +120,7 @@ class DesktopOverlayManager:
 
     def __init__(self, url: Optional[str] = None):
         self.url = url or f"http://{settings.host}:{settings.port}/"
-        self._window: Optional[webview.Window] = None
+        self._window: Optional[Any] = None
         self._is_visible = False
         self._quitting = False
         self._is_on_top = False
@@ -130,8 +147,13 @@ class DesktopOverlayManager:
         logger.info("Overlay always-on-top pin state toggled to: %s", self._is_on_top)
         return self._is_on_top
 
-    def create_window(self, hidden: bool = False) -> webview.Window:
+    def create_window(self, hidden: bool = False) -> Any:
         """Instantiates the draggable, frameless, and optionally pinned window."""
+        if webview is None:
+            raise RuntimeError(
+                "pywebview legacy shell is Windows-only; use the Tauri shell "
+                "(apps/desktop-ui/src-tauri) on macOS/Linux."
+            )
         bounds = get_active_monitor_bounds(width=780, height=640)
 
         self._window = webview.create_window(
@@ -163,6 +185,8 @@ class DesktopOverlayManager:
 
     def _apply_native_window_icon(self) -> None:
         """Applies the official Aegis shield icon to the native Win32 window handles."""
+        if user32 is None:
+            return
         try:
             import os
 
@@ -271,6 +295,11 @@ class DesktopOverlayManager:
 
     def start_gui_loop(self) -> None:
         """Starts the pywebview UI loop on the main thread."""
+        if webview is None:
+            raise RuntimeError(
+                "pywebview legacy shell is Windows-only; use the Tauri shell "
+                "(apps/desktop-ui/src-tauri) on macOS/Linux."
+            )
         logger.info("Starting native Windows desktop overlay GUI loop (WebView2)...")
         import os
 

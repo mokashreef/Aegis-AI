@@ -1,0 +1,73 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:8420 ws://127.0.0.1:8420 http://localhost:5173 ws://localhost:5173; img-src 'self' data: blob: https:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:"
+    },
+    "windows": [
+      {
+        "alwaysOnTop": true,
+        "center": true,
+        "decorations": false,
+        "focus": true,
+        "fullscreen": false,
+        "height": 640,
+        "label": "main",
+        "minHeight": 480,
+        "minWidth": 420,
+        "resizable": true,
+        "skipTaskbar": false,
+        "title": "Aegis AI",
+        "transparent": true,
+        "visible": true,
+        "width": 780
+      }
+    ],
+    "withGlobalTauri": true,
+    "macOSPrivateApi": true
+  },
+  "build": {
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../dist"
+  },
+  "bundle": {
+    "active": true,
+    "category": "Utility",
+    "copyright": "Copyright (c) Mohammad Abu Kashreef \u2014 Apache-2.0",
+    "externalBin": [
+      "binaries/aegis-core"
+    ],
+    "icon": [
+      "../../../assets/icon.png",
+      "../../../assets/icon.ico"
+    ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libayatana-appindicator3-1"
+        ]
+      }
+    },
+    "longDescription": "Aegis AI by Mohammad Abu Kashreef (Code Elta6ur): an Arabic/English, local-first desktop assistant for Windows, macOS and Linux. No mandatory subscription, no required paid API keys.",
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    },
+    "shortDescription": "Open-source local-first desktop AI assistant",
+    "targets": "all",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  },
+  "identifier": "net.codeelta6ur.aegis",
+  "productName": "AegisAI",
+  "version": "1.1.0"
+}

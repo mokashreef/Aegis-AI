@@ -1,4 +1,11 @@
-# Aegis AI Python Core Engine Dependencies
+# Aegis AI core dependencies — cross-platform (Windows / macOS / Linux).
+#
+# This is the light core that ships inside the Tauri sidecar and runs in CI
+# on every OS. Optional stacks live in sibling files:
+#   requirements-voice.txt  STT/TTS/wake-word (heavy, opt-in download)
+#   requirements-dev.txt    tests & linting
+# Windows-only integrations are marker-gated so this file installs cleanly
+# on macOS and Linux while preserving full Windows behaviour.
 
 # Core Web & API Framework
 fastapi>=0.110.0
@@ -12,25 +19,16 @@ python-multipart>=0.0.9
 pypdf>=5.0.0
 pyyaml>=6.0.1
 
-# Desktop UI & OS Automation
-pywebview>=6.0.0
-pystray>=0.19.5
+# Cross-platform desktop helpers
 psutil>=5.9.8
-pycaw>=2024.0.0
-comtypes>=1.4.0
 Pillow>=10.0.0
 mss>=9.0.0
-winocr>=0.0.15
 
-# Real Voice Pipeline & Wake Word (Zero Cloud Lock-in)
-faster-whisper>=1.0.0
-edge-tts>=6.1.0
-piper-tts>=1.2.0
-sounddevice>=0.5.0
-onnxruntime>=1.18.0
-
-# Testing & Quality Assurance
-pytest>=8.0.0
-pytest-asyncio>=0.23.0
-pytest-cov>=4.1.0
-flake8>=7.0.0
+# Windows-only integrations (legacy pywebview shell, tray, CoreAudio, OCR).
+# The Tauri shell replaces pywebview/pystray on every OS; they remain here,
+# marker-gated, so the existing Windows entrypoint (aegis.py) keeps working.
+pywebview>=6.0.0; sys_platform == "win32"
+pystray>=0.19.5; sys_platform == "win32"
+pycaw>=2024.0.0; sys_platform == "win32"
+comtypes>=1.4.0; sys_platform == "win32"
+winocr>=0.0.15; sys_platform == "win32"

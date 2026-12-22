@@ -71,6 +71,7 @@ async def test_neural_tts_routes_to_piper():
 @pytest.mark.asyncio
 async def test_neural_tts_edge_fallback_to_piper():
     """Verify that when edge-tts fails, it recovers via offline Piper if model is installed."""
+    pytest.importorskip("edge_tts", reason="voice stack optional: requirements-voice.txt")
     tts = NeuralTTSEngine()
 
     with patch("edge_tts.Communicate", side_effect=RuntimeError("Network offline")):

@@ -35,7 +35,7 @@ EXPOSE 8420
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8420/api/system/diagnostics || exit 1
+    CMD curl -f http://localhost:8420/api/health || exit 1
 
 # Start the core engine daemon
 CMD ["python", "-m", "uvicorn", "aegis_core.main:app", "--host", "0.0.0.0", "--port", "8420"]

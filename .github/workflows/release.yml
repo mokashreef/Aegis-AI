@@ -110,15 +110,19 @@ jobs:
           pattern: bundle-*
           merge-multiple: true
           path: dist-assets
+      - name: Flatten bundle artifacts
+        run: |
+          mkdir -p release-assets
+          find dist-assets -type f -exec cp -v {} release-assets/ \;
+          ls -la release-assets
       - name: Checksums
         run: |
-          ls -la dist-assets
-          cd dist-assets && sha256sum -- * > ../SHA256SUMS.txt && cat ../SHA256SUMS.txt
+          cd release-assets && sha256sum -- * > ../SHA256SUMS.txt && cat ../SHA256SUMS.txt
       - name: Create draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist-assets/* SHA256SUMS.txt \
+          gh release create "$GITHUB_REF_NAME" release-assets/* SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "Aegis AI $GITHUB_REF_NAME" \
             --draft \

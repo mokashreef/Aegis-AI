@@ -1,70 +1,112 @@
-name: Aegis AI CI
+name: CI
 
 on:
   push:
-    branches: [ "main", "dev" ]
+    branches: [main, dev, "feat/**", "fix/**"]
   pull_request:
-    branches: [ "main", "dev" ]
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  python-lint-test:
-    name: Python Core Engine CI (Windows Native)
-    runs-on: windows-latest
-    env:
-      PYTHONPATH: backend
-
+  python:
+    name: Python core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022, macos-15]
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-          cache: "pip"
-
-      - name: Install dependencies
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - name: Install light core + dev (voice stack is opt-in)
         run: |
           python -m pip install --upgrade pip
-          pip install flake8 pytest pytest-asyncio pytest-cov
-          pip install -r backend/requirements.txt
+          pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+      - name: Lint (blocking syntax/undefined-name gate)
+        run: flake8 backend --count --select=E9,F63,F7,F82 --show-source --statistics
+      - name: Test
+        env:
+          PYTHONPATH: backend
+        run: pytest backend/tests -q
 
-      - name: Lint with flake8
-        run: |
-          flake8 backend --count --select=E9,F63,F7,F82 --show-source --statistics
-          flake8 backend --count --exit-zero --max-complexity=15 --max-line-length=120 --statistics
-
-      - name: Run Python unit tests with coverage
-        run: |
-          pytest backend/tests -v --cov=backend/aegis_core --cov-report=term-missing
-
-  frontend-check:
-    name: Frontend React & TypeScript Check
-    runs-on: ubuntu-latest
-
+  frontend:
+    name: Frontend (React + TypeScript)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/desktop-ui
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-          cache: "npm"
-          cache-dependency-path: apps/desktop-ui/package.json
+          cache: npm
+          cache-dependency-path: apps/desktop-ui/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
 
-      - name: Install Frontend Dependencies
+  tauri:
+    name: Tauri shell (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { label: windows-x64, os: windows-2022, target: x86_64-pc-windows-msvc }
+          - { label: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Linux system dependencies (Tauri 2 / WebKitGTK 4.1)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop-ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+          components: rustfmt, clippy
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./apps/desktop-ui/src-tauri -> target"
+          shared-key: ${{ matrix.label }}
+      # generate_context! embeds frontendDist at compile time.
+      - name: Build frontend first
         working-directory: apps/desktop-ui
-        run: npm ci
-
-      - name: Type-check Frontend
-        working-directory: apps/desktop-ui
-        run: npm run check
-
-      - name: Build Frontend Production Artifact
-        working-directory: apps/desktop-ui
-        run: npm run build
+        run: |
+          npm ci
+          npm run build
+      - name: Rust fmt + check + clippy
+        shell: bash
+        run: |
+          cargo fmt --manifest-path apps/desktop-ui/src-tauri/Cargo.toml --check
+          cargo check --manifest-path apps/desktop-ui/src-tauri/Cargo.toml \
+            --target ${{ matrix.target }} --all-targets
+          cargo clippy --manifest-path apps/desktop-ui/src-tauri/Cargo.toml \
+            --target ${{ matrix.target }} --all-targets

@@ -75,7 +75,7 @@ class OllamaProvider(LLMProvider):
         server_running = False
 
         try:
-            async with httpx.AsyncClient(timeout=1.5) as client:
+            async with httpx.AsyncClient(trust_env=False, timeout=1.5) as client:
                 res = await client.get(f"{self.base_url}/api/tags")
                 if res.status_code == 200:
                     server_running = True
@@ -142,7 +142,7 @@ class OllamaProvider(LLMProvider):
         payload = {"model": model_name, "stream": True}
 
         # Generous timeout for downloading model weights
-        async with httpx.AsyncClient(timeout=1800.0) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=1800.0) as client:
             async with client.stream(
                 "POST",
                 f"{self.base_url}/api/pull",
@@ -205,7 +205,7 @@ class OllamaProvider(LLMProvider):
         if tools:
             payload["tools"] = tools
 
-        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=settings.request_timeout_seconds) as client:
             async with client.stream(
                 "POST",
                 f"{self.base_url}/api/chat",

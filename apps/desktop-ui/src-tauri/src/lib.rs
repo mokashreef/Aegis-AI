@@ -143,9 +143,32 @@ fn configure_core_env(app: &AppHandle, command: &mut Command) {
     }
     command
         .env("AEGIS_PORT", core_port().to_string())
-        .stdin(Stdio::null())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit());
+        .stdin(Stdio::null());
+    // Never inherit stdio: the shell is a GUI app with no console, and a
+    // console-subsystem core inheriting invalid handles made Windows
+    // allocate terminal windows on every core start/restart. Log to a
+    // file in app data instead (null if that is unavailable).
+    let log_file = app.path().app_data_dir().ok().and_then(|data_dir| {
+        let log_dir = data_dir.join("logs");
+        std::fs::create_dir_all(&log_dir).ok()?;
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_dir.join("core.log"))
+            .ok()
+    });
+    match log_file {
+        Some(file) => {
+            if let Ok(stderr_file) = file.try_clone() {
+                command.stdout(file).stderr(stderr_file);
+            } else {
+                command.stdout(file).stderr(Stdio::null());
+            }
+        }
+        None => {
+            command.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -35,7 +35,7 @@ class ScreenVisionAnalyzer:
     async def find_available_vision_model(self) -> Optional[str]:
         """Checks if local Ollama instance has a multimodal vision model installed."""
         try:
-            async with httpx.AsyncClient(timeout=1.5) as client:
+            async with httpx.AsyncClient(trust_env=False, timeout=1.5) as client:
                 res = await client.get(f"{self.ollama_host}/api/tags")
                 if res.status_code == 200:
                     data = res.json()
@@ -162,7 +162,7 @@ class ScreenVisionAnalyzer:
                     "stream": False,
                     "options": {"temperature": 0.3},
                 }
-                async with httpx.AsyncClient(timeout=45.0) as client:
+                async with httpx.AsyncClient(trust_env=False, timeout=45.0) as client:
                     res = await client.post(f"{self.ollama_host}/api/chat", json=payload)
                     if res.status_code == 200:
                         data = res.json()

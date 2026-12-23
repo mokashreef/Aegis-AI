@@ -41,6 +41,9 @@ def main() -> int:
         "--noconfirm",
         "--clean",
         "--onefile",
+        # Windows: GUI-subsystem binary, never allocate a console window
+        # (a console sidecar flashed terminal tabs on every core start).
+        *(["--noconsole"] if sys.platform == "win32" else []),
         "--name",
         "aegis-core",
         "--paths",

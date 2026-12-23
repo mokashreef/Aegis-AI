@@ -37,7 +37,7 @@ def test_tts_engine_status():
     status = tts.get_status()
     assert status["zero_api_keys"] is True
     assert "edge_tts" in status["backend"]
-    assert status["default_voice"] in ["ar-SA-HamedNeural", "en-US-AriaNeural"]
+    assert status["default_voice"] in ["ar-JO-TaimNeural", "ar-SA-HamedNeural", "en-US-AriaNeural"]
 
 
 @pytest.mark.asyncio

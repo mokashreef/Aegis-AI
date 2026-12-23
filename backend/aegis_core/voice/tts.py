@@ -12,7 +12,30 @@ from aegis_core.voice.piper_engine import (
     DEFAULT_PIPER_ARABIC_VOICE,
 )
 
-DEFAULT_VOICE = "ar-SA-HamedNeural"
+DEFAULT_VOICE = "ar-JO-TaimNeural"
+DEFAULT_ENGLISH_VOICE = "en-US-AriaNeural"
+
+
+def detect_text_language(text: str) -> str:
+    """'ar' when Arabic script dominates, else 'en'."""
+    arabic = sum(1 for ch in text if "\u0600" <= ch <= "\u06ff")
+    latin = sum(1 for ch in text if ch.isascii() and ch.isalpha())
+    return "ar" if arabic >= latin and arabic > 0 else "en"
+
+
+def voice_for_text(text: str, requested: Optional[str] = None) -> str:
+    """Pick a voice matching the reply language.
+
+    Mohammad reported Arabic replies spoken in an English voice: the
+    requested/default voice must never override the text language.
+    """
+    lang = detect_text_language(text)
+    if requested:
+        if lang == "ar" and (requested.startswith("ar-") or requested.startswith("piper-ar")):
+            return requested
+        if lang == "en" and requested.startswith("en-"):
+            return requested
+    return DEFAULT_VOICE if lang == "ar" else DEFAULT_ENGLISH_VOICE
 
 VOICE_CATALOG: List[Dict[str, Any]] = [
     # Piper Offline Neural Voices (أصوات عصبية محلية دون اتصال)
@@ -166,7 +189,7 @@ class NeuralTTSEngine:
         self, text: str, voice: Optional[str] = None, rate: Optional[str] = None
     ) -> bytes:
         """Synthesizes text into MP3 audio bytes using neural voice models."""
-        target_voice = voice or self.default_voice
+        target_voice = voice_for_text(text, voice or self.default_voice)
         target_rate = rate or "+0%"
         clean_text = text.strip()
         if not clean_text:

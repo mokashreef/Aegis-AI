@@ -67,7 +67,7 @@ def main() -> int:
         "onnxruntime",
         "--exclude-module",
         "piper",
-        "--exclude-module",
+        "--hidden-import",
         "edge_tts",
         str(REPO_ROOT / "scripts" / "core_entry.py"),
     ]

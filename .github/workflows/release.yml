@@ -98,8 +98,10 @@ jobs:
             apps/desktop-ui/src-tauri/target/${{ matrix.target }}/release/bundle/**/*.dmg
 
   publish:
-    # Atomic release: if any OS build fails, nothing is published.
+    # Publish whatever bundles succeeded (macOS arm64 runners can starve in
+    # queue); missing bundles are added to the release later.
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     permissions:

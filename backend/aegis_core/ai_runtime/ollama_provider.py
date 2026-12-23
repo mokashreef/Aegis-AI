@@ -129,7 +129,9 @@ class OllamaProvider(LLMProvider):
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 stdin=subprocess.DEVNULL,
-                creationflags=(subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS) if os.name == "nt" else 0,
+                # CREATE_NO_WINDOW only: DETACHED_PROCESS cancels it and Windows
+                # allocates a visible console for `ollama serve`.
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )
             return True
         except Exception as exc:

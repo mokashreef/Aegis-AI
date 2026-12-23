@@ -120,6 +120,9 @@ ARABIC_URL_TRANSLATIONS: Dict[str, str] = {
     "code-elta6ur.com": "https://code-elta6ur.com",
     "كود_التطور": "https://code-elta6ur.net",
     "موقع كود التطور": "https://code-elta6ur.net",
+    "وكالة كود التطور": "https://code-elta6ur.net",
+    "وكاله كود التطور": "https://code-elta6ur.net",
+    "منصة كود التطور": "https://code-elta6ur.com",
     "code-elta6ur": "https://code-elta6ur.net",
 
     # AI & Developer Tools
@@ -241,7 +244,7 @@ ARABIC_URL_TRANSLATIONS: Dict[str, str] = {
 def resolve_url_name(name: str) -> Optional[str]:
     """Resolves website name, brand or domain alias to an exact canonical URL."""
     k = name.strip().lower()
-    for prefix in ["موقع ", "صفحة ", "the website ", "the site ", "website ", "site "]:
+    for prefix in ["موقع ", "صفحة ", "وكالة ", "وكاله ", "منصة ", "the website ", "the site ", "website ", "site "]:
         if k.startswith(prefix):
             k = k[len(prefix):].strip()
     if k in ARABIC_URL_TRANSLATIONS:
@@ -521,6 +524,46 @@ class IntentRouter:
         raw = text.strip().strip(".!؟?،,")
         low = raw.lower()
         norm_raw = normalize_spoken_arabic_text(raw)
+
+        # 0.0 Drives & known folders first: "افتح الملفات على قرص الدي"
+        # must open Explorer on D:\\, never be treated as an app name.
+        _drive_letters = {"سي": "C", "دي": "D", "اي": "E", "إي": "E", "اف": "F", "إف": "F",
+                          "c": "C", "d": "D", "e": "E", "f": "F"}
+        m_drive = re.match(
+            r"^(?:ممكن\s+)?(?:افتح|شغل|روّح|اذهب)?(?:\s+لي)?\s*"
+            r"(?:الملفات\s+|المجلدات\s+)?(?:على\s+|في\s+)?"
+            r"(?:قرص|درايف|هارد|drive)\s*(?:ال)?(?P<letter>سي|دي|اي|إي|اف|إف|[cdefCDEF])"
+            r"(?:\s+لو\s+سمحت|\s+من\s+فضلك)?$",
+            raw,
+        ) or re.match(
+            r"^(?:please\s+)?(?:open|show)\s+(?:drive\s+)?(?P<letter>[cdefCDEF])(?:\s+drive)?(?:\s+please)?$",
+            low,
+        )
+        if m_drive:
+            letter = _drive_letters[m_drive.group("letter").lower()]
+            return {"intent": UserIntent.APP_LAUNCH, "name": "launch_application",
+                    "arguments": {"app_name": "explorer", "path": f"{letter}:\\"}}
+        _folders = {"التنزيلات": "Downloads", "تنزيلات": "Downloads", "downloads": "Downloads",
+                    "المستندات": "Documents", "مستندات": "Documents", "documents": "Documents",
+                    "سطح المكتب": "Desktop", "الديسكتوب": "Desktop", "desktop": "Desktop",
+                    "الصور": "Pictures", "صور": "Pictures", "pictures": "Pictures",
+                    "الموسيقى": "Music", "music": "Music", "الفيديو": "Videos", "videos": "Videos"}
+        m_folder = re.match(
+            r"^(?:ممكن\s+)?(?:افتح)(?:\s+لي)?\s+(?:مجلد\s+)?"
+            r"(?P<folder>التنزيلات|تنزيلات|المستندات|مستندات|سطح المكتب|الديسكتوب|الصور|صور|الموسيقى|الفيديو)"
+            r"(?:\s+لو\s+سمحت|\s+من\s+فضلك)?$",
+            raw,
+        ) or re.match(
+            r"^(?:please\s+)?(?:open)\s+(?:the\s+)?(?:folder\s+)?"
+            r"(?P<folder>downloads|documents|desktop|pictures|music|videos)(?:\s+folder)?(?:\s+please)?$",
+            low,
+        )
+        if m_folder:
+            import os as _os
+            folder = _folders[m_folder.group("folder").lower()]
+            path = _os.path.join(_os.path.expanduser("~"), folder)
+            return {"intent": UserIntent.APP_LAUNCH, "name": "launch_application",
+                    "arguments": {"app_name": "explorer", "path": path}}
 
         # 0. First-Class Web / URL Opening (Arabic & English)
         # 0.1 Arabic Compound Browser-First (e.g. "افتح المتصفح و افتح كود التطور")

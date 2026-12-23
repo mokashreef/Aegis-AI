@@ -63,7 +63,9 @@ class ProcessManager:
 
         command = [target] + args
 
-        logger.info("Launching desktop application: %s", command)
+        from aegis_core.utils.spawn_log import log_spawn
+
+        log_spawn("launch_app", command)
         try:
             # On Windows, launch target directly with window suppression
             # GUI apps must show their window: CREATE_NO_WINDOW only
@@ -91,7 +93,7 @@ class ProcessManager:
             return {
                 "launched": False,
                 "target": app_name_or_path,
-                "error": str(exc),
+                "error": "تعذر تشغيل التطبيق على هذا الجهاز.",
             }
 
     @staticmethod

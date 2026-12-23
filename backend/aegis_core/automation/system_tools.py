@@ -37,7 +37,12 @@ class LaunchAppTool(BaseTool):
         "required": ["app_name"],
     }
 
-    async def execute(self, app_name: str, **kwargs: Any) -> ToolResult:
+    async def execute(self, app_name: str, path: str = "", **kwargs: Any) -> ToolResult:
+        if path:
+            res = ProcessManager.launch_app("explorer", [path])
+            if res.get("launched"):
+                return ToolResult(success=True, data=res, message=f"تم فتح {path} في مستكشف الملفات.")
+            return ToolResult(success=False, error=f"ما قدرت أفتح {path}. تأكد إن القرص أو المجلد موجود على جهازك.")
         from aegis_core.automation.intent_router import resolve_app_name, resolve_url_name
 
         canonical_app = resolve_app_name(app_name)
@@ -87,7 +92,7 @@ class LaunchAppTool(BaseTool):
 
         return ToolResult(
             success=False,
-            error=res.get("error", f"تعذر تشغيل التطبيق '{app_name}'. قد لا يكون مثبتاً على جهازك."),
+            error=f"ما قدرت أفتح «{app_name}». تأكد إنه مثبت على جهازك، أو قلي اسمه بشكل ثاني.",
             data=res,
         )
 
@@ -183,7 +188,8 @@ class OpenUrlTool(BaseTool):
                 webbrowser.open(target_url)
                 opened = True
             except Exception as exc:
-                return ToolResult(success=False, error=f"Failed to open URL '{target_url}': {exc}")
+                logger.error("open url failed: %s", exc)
+                return ToolResult(success=False, error="ما قدرت أفتح الرابط. تأكد من المتصفح والاتصال وحاول مرة ثانية.")
 
         return ToolResult(
             success=True,

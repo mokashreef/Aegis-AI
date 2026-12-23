@@ -234,7 +234,9 @@ class AppFinder:
         matched_name = match["name"] if match else query.strip()
         score = match["score"] if match else 0.0
 
-        logger.info("Launching target '%s' (matched: '%s', score: %.1f)", target, matched_name, score)
+        from aegis_core.utils.spawn_log import log_spawn
+
+        log_spawn("app_finder", [target])
 
         try:
             # 1. Native Windows os.startfile handles .lnk, URL, and .exe seamlessly
@@ -272,8 +274,8 @@ class AppFinder:
                 "success": False,
                 "target": target,
                 "name": matched_name,
-                "error": str(exc),
-                "message": f"Failed to launch {matched_name}: {exc}",
+                "error": "تعذر تشغيل التطبيق على هذا الجهاز.",
+                "message": "تعذر تشغيل التطبيق على هذا الجهاز.",
             }
 
 

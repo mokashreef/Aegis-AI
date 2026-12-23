@@ -12,6 +12,7 @@ export function useAegisWebSocket(
   const [isStreaming, setIsStreaming] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const socketRef = useRef<WebSocket | null>(null);
+  const pendingRef = useRef<string[]>([]);
   const onStreamEndRef = useRef(onStreamEnd);
   onStreamEndRef.current = onStreamEnd;
   const onReminderAlertRef = useRef(onReminderAlert);
@@ -21,23 +22,40 @@ export function useAegisWebSocket(
   const lastAssistantTextRef = useRef<string>("");
 
   useEffect(() => {
-    const wsUrl = `ws://127.0.0.1:8420/ws/chat/${sessionId}`;
-    const ws = new WebSocket(wsUrl);
-    socketRef.current = ws;
+    // The frozen core takes seconds to boot (PyInstaller unpack), so the
+    // first connection attempt usually fails. Reconnect with backoff
+    // forever instead of dying silently on the first close.
+    let disposed = false;
+    let reconnectTimer: number | undefined;
+    let backoffMs = 1000;
 
-    ws.onopen = () => {
-      setIsConnected(true);
-    };
+    const connect = () => {
+      if (disposed) return;
+      const wsUrl = `ws://127.0.0.1:8420/ws/chat/${sessionId}`;
+      const ws = new WebSocket(wsUrl);
+      socketRef.current = ws;
 
-    ws.onclose = () => {
-      setIsConnected(false);
-    };
+      ws.onopen = () => {
+        backoffMs = 1000;
+        setIsConnected(true);
+        const queued = pendingRef.current.splice(0);
+        queued.forEach((payload) => ws.send(payload));
+      };
 
-    ws.onerror = () => {
-      setIsConnected(false);
-    };
+      ws.onclose = () => {
+        setIsConnected(false);
+        if (!disposed) {
+          reconnectTimer = window.setTimeout(connect, backoffMs);
+          backoffMs = Math.min(backoffMs * 2, 5000);
+        }
+      };
 
-    ws.onmessage = (event) => {
+      ws.onerror = () => {
+        setIsConnected(false);
+        ws.close();
+      };
+
+      ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
 
@@ -101,21 +119,22 @@ export function useAegisWebSocket(
             onWakeWordTriggeredRef.current(data.keyword || "hey_jarvis");
           }
         }
-      } catch (err) {
-        console.error("Failed to parse websocket message:", err);
-      }
+        } catch (err) {
+          console.error("Failed to parse websocket message:", err);
+        }
+      };
     };
 
+    connect();
+
     return () => {
-      ws.close();
+      disposed = true;
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+      socketRef.current?.close();
     };
   }, [sessionId]);
 
   const sendMessage = useCallback((content: string, confirmed = false) => {
-    if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) {
-      return;
-    }
-
     // Add user message to UI immediately
     setMessages((prev) => [
       ...prev,
@@ -127,13 +146,29 @@ export function useAegisWebSocket(
       },
     ]);
 
-    socketRef.current.send(
-      JSON.stringify({
-        type: "user_message",
-        content,
-        user_confirmed: confirmed,
-      })
-    );
+    const payload = JSON.stringify({
+      type: "user_message",
+      content,
+      user_confirmed: confirmed,
+    });
+
+    if (socketRef.current?.readyState === WebSocket.OPEN) {
+      socketRef.current.send(payload);
+    } else {
+      // Core still booting or restarting: queue instead of silently
+      // dropping, and tell the user what is happening.
+      pendingRef.current.push(payload);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `${Date.now()}-offline`,
+          role: "assistant",
+          content:
+            "النواة غير متصلة بعد (قيد التشغيل أو إعادة التشغيل). رسالتك محفوظة وستُرسل تلقائياً عند الاتصال. إذا استمر هذا، أعد تشغيل التطبيق وتحقق من سجل logs/core.log في بيانات التطبيق.",
+          timestamp: new Date().toLocaleTimeString(),
+        },
+      ]);
+    }
   }, []);
 
   const clearMessages = useCallback(() => {

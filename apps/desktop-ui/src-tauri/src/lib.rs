@@ -54,6 +54,23 @@ fn core_healthy(port: u16) -> bool {
     }
 }
 
+/// Version reported by an already-running core, if any. A stale core from a
+/// previous install must never be adopted silently: it keeps old behaviour
+/// (console windows, broken routing) behind a new UI.
+fn core_version(port: u16) -> Option<String> {
+    let addr = format!("127.0.0.1:{port}").parse().ok()?;
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(300)).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let request = "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut body = String::new();
+    stream.read_to_string(&mut body).ok()?;
+    let marker = "\"version\":\"";
+    let start = body.find(marker)? + marker.len();
+    let end = body[start..].find('"')? + start;
+    Some(body[start..end].to_string())
+}
+
 #[derive(Default)]
 struct CoreState {
     child: Option<Child>,
@@ -181,11 +198,24 @@ fn configure_core_env(app: &AppHandle, command: &mut Command) {
 fn ensure_core_running(app: &AppHandle, shared: &SharedCore) {
     let port = core_port();
     if core_healthy(port) {
-        let mut state = shared.lock().expect("core state poisoned");
-        if state.child.is_none() {
-            state.adopted = true;
+        let running = core_version(port);
+        if running.as_deref() == Some(env!("CARGO_PKG_VERSION")) {
+            let mut state = shared.lock().expect("core state poisoned");
+            if state.child.is_none() {
+                state.adopted = true;
+            }
+            state.last_error = None;
+            return;
         }
-        state.last_error = None;
+        // Stale core from a previous version owns the port. Do not adopt it;
+        // surface the mismatch instead of silently serving old behaviour.
+        let mut state = shared.lock().expect("core state poisoned");
+        state.last_error = Some(format!(
+            "Aegis core {} is still running from a previous version; close it (tray Quit) and reopen Aegis {}.",
+            running.as_deref().unwrap_or("unknown"),
+            env!("CARGO_PKG_VERSION")
+        ));
+        eprintln!("[aegis] {}", state.last_error.as_deref().unwrap_or(""));
         return;
     }
 
@@ -326,6 +356,25 @@ fn toggle_overlay_command(app: AppHandle) {
     toggle_overlay(&app);
 }
 
+/// Always-on-top is the user's choice only: the window starts as a normal
+/// window and this command is the single place that pins it.
+#[tauri::command]
+fn set_always_on_top(app: AppHandle, enabled: bool) -> bool {
+    if let Some(window) = app.get_webview_window("main") {
+        if window.set_always_on_top(enabled).is_ok() {
+            return enabled;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+fn minimize_overlay_command(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.minimize();
+    }
+}
+
 #[tauri::command]
 fn core_status(shared: State<'_, SharedCore>) -> CoreStatus {
     let state = shared.lock().expect("core state poisoned");
@@ -416,6 +465,8 @@ pub fn run() {
             show_overlay_command,
             hide_overlay_command,
             toggle_overlay_command,
+            set_always_on_top,
+            minimize_overlay_command,
             core_status,
             restart_core
         ])

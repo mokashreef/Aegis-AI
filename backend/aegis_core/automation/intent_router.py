@@ -518,7 +518,7 @@ class IntentRouter:
         Classifies input text and returns a tool call dictionary if an actionable
         local intent is detected, or None for general conversation.
         """
-        raw = text.strip()
+        raw = text.strip().strip(".!؟?،,")
         low = raw.lower()
         norm_raw = normalize_spoken_arabic_text(raw)
 
@@ -613,6 +613,31 @@ class IntentRouter:
                 "intent": UserIntent.OPEN_URL,
                 "name": "open_url",
                 "arguments": {"url": resolved_url, "browser": resolved_browser},
+            }
+
+        # 0.5 Web search (deterministic, before any model): "ابحث عن X" / "search for X"
+        m_search = re.match(
+            r"^(?:ممكن\s+)?(?:ابحث|ابحثلي|دور|دوّر|فتش)(?:\s+لي)?\s+(?:عن|على|في\s+النت\s+عن|بالنت\s+عن)?\s*(?P<q>.+?)(?:\s+لو\s+سمحت|\s+من\s+فضلك)?$",
+            raw,
+        ) or re.match(
+            r"^(?:please\s+)?(?:search|google|look\s+up)(?:\s+for)?\s+(?P<q>.+?)(?:\s+please)?$",
+            low,
+        )
+        _q = m_search.group("q").strip() if m_search else ""
+        _local_search = _q.startswith(("في المستند", "في الملف", "في الملاحظات", "بالملاحظات")) or _q.lower().startswith(
+            ("in document", "in the document", "in file", "in notes", "notes for")
+        )
+        if m_search and _q and not _local_search:
+            import urllib.parse
+
+            q = m_search.group("q").strip()
+            return {
+                "intent": UserIntent.OPEN_URL,
+                "name": "open_url",
+                "arguments": {
+                    "url": f"https://www.google.com/search?q={urllib.parse.quote_plus(q)}",
+                    "browser": "",
+                },
             }
 
         # 1. Volume Controls (Bilingual)

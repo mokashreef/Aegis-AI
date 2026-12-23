@@ -714,6 +714,8 @@ class ExtractScreenTextTool(BaseTool):
             )
             if copy_to_clipboard:
                 message += " (تم نسخ النص إلى الحافظة)" if "تم" in message else " (Copied to clipboard)"
+            if res.get("language_warning"):
+                message += "\n\nتنبيه: " + res["language_warning"]
 
             return ToolResult(
                 success=True,

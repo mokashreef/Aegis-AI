@@ -217,18 +217,29 @@ class ScreenVisionAnalyzer:
         """
         windows_bullet = "\n".join(f"- {w}" for w in open_windows[:6]) if open_windows else "- سطح المكتب (Desktop)"
 
+        if not ocr_text.strip():
+            if is_arabic:
+                return (
+                    f"النافذة النشطة: {fg_window}.\n"
+                    "ما قدرت اقرأ محتوى الشاشة بوضوح (لا يوجد نص مقروء)، "
+                    "فما رح خمّن شو فيها."
+                )
+            return (
+                f"Active window: {fg_window}.\n"
+                "I could not read the screen content clearly (no OCR text), "
+                "so I will not guess what is on it."
+            )
+
         # Attempt to synthesize an intelligent, grounded answer using the AI Runtime Router
         llm_answer = ""
         try:
             from aegis_core.ai_runtime.router import AIRuntimeRouter, LLMMessage
             router = AIRuntimeRouter()
             sys_prompt = (
-                "أنت المساعد الذكي الخبير Aegis AI، وتتمتع بقدرة كاملة على فحص سطح المكتب وشاشة المستخدم.\n"
-                "تم التقاط الشاشة وتحليل النافذة النشطة في الواجهة والتطبيقات المفتوحة واستخراج النصوص بصرياً.\n"
-                "المستخدم يسألك سؤالاً مباشراً حول شاشته وما يظهر فيها. أجب على سؤاله بدقة ومباشرة وبالتفصيل.\n"
-                "لا تدّعِ أبداً أنك غير قادر على الوصول للشاشة؛ "
-                "بل استخدم سياق النافذة النشطة والنصوص المقروءة لتقديم إجابة حقيقية ومفيدة.\n"
-                "أجب باللغة العربية باحترافية وسلاسة."
+                "أنت Aegis، مساعد سطح مكتب. أجب باختصار (3-5 أسطر) اعتماداً فقط على النافذة النشطة "
+                "والنص المقروء فعلياً أدناه. لا تخترع محتوى غير موجود في النص المقروء. "
+                "إذا كان النص المقروء فارغاً أو مشوّهاً قل صراحة: ما قدرت اقرأ محتوى الشاشة بوضوح. "
+                "أجب بلغة المستخدم، بتنسيق عادي بلا عناوين ولا رموز Markdown."
             )
             ocr_section = (
                 f"- النصوص والأكواد المقروءة بدقة من الشاشة (Windows Native OCR):\n"
@@ -259,25 +270,25 @@ class ScreenVisionAnalyzer:
         if llm_answer and len(llm_answer) > 20:
             if is_arabic:
                 return (
-                    f"### 👁️ تحليل ما يظهر على الشاشة (Ask My Screen)\n\n"
-                    f"- **النافذة / التطبيق النشط:** `{fg_window}`\n"
-                    f"- **دقة العرض:** `{width}x{height} بكسل`\n\n"
-                    f"#### 🔍 الإجابة على استفسارك:\n"
+                    f"تحليل الشاشة\n\n"
+                    f"النافذة النشطة: {fg_window}\n"
+                    f"دقة العرض: {width}x{height}\n\n"
+                    f""
                     f"{llm_answer}\n"
                 )
             else:
                 return (
-                    f"### 👁️ Screen Analysis (Ask My Screen)\n\n"
-                    f"- **Active Window:** `{fg_window}`\n"
-                    f"- **Resolution:** `{width}x{height} px`\n\n"
-                    f"#### 🔍 Analysis & Answer:\n"
+                    f"Screen analysis\n\n"
+                    f"Active window: {fg_window}\n"
+                    f"Resolution: {width}x{height}\n\n"
+                    f""
                     f"{llm_answer}\n"
                 )
 
         # Fallback structured context inspection
         if is_arabic:
             response = (
-                f"### 👁️ تحليل ما يظهر على الشاشة (Ask My Screen)\n\n"
+                f"تحليل الشاشة\n\n"
                 f"- **التطبيق / النافذة النشطة حالياً:** `{fg_window}`\n"
                 f"- **دقة العرض والشاشة:** `{width}x{height} بكسل`\n"
                 f"- **استفسارك:** `{query}`\n\n"
@@ -289,7 +300,7 @@ class ScreenVisionAnalyzer:
             )
         else:
             response = (
-                f"### 👁️ Screen Analysis (Ask My Screen)\n\n"
+                f"Screen analysis\n\n"
                 f"- **Active Foreground Window:** `{fg_window}`\n"
                 f"- **Screen Resolution:** `{width}x{height} px`\n"
                 f"- **Query:** `{query}`\n\n"

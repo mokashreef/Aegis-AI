@@ -30,8 +30,10 @@ class ScreenOCREngine:
             self._available_languages = langs
             return langs
         except Exception as exc:
+            # Never pretend Arabic OCR exists when it does not: an English
+            # engine reading Arabic produces the garbled text users saw.
             logger.debug("Failed checking Windows OCR languages: %s", exc)
-            return ["ar-SA", "en-US"]
+            return []
 
     def resolve_language(self, preferred_lang: Optional[str] = None) -> str:
         """Resolves preferred language against installed Windows OCR engines."""
@@ -62,7 +64,15 @@ class ScreenOCREngine:
         Returns detailed structured text, lines count, and performance latency.
         """
         start_time = time.perf_counter()
+        installed = self.get_available_languages()
         target_lang = self.resolve_language(lang)
+        language_warning = ""
+        wanted = (lang or self.default_lang or "").lower()
+        if wanted.startswith("ar") and not any(t.lower().startswith("ar") for t in installed):
+            language_warning = (
+                "حزمة OCR العربية غير مثبتة على ويندوز، فالنص العربي قد يظهر مشوّهاً. "
+                "ثبّتها من: الإعدادات ← الوقت واللغة ← اللغة والمنطقة ← العربية ← خيارات اللغة ← التعرف الضوئي على الأحرف."
+            )
 
         # 1. Acquire Image
         img: Optional[Image.Image] = None
@@ -120,6 +130,8 @@ class ScreenOCREngine:
                 "line_count": len(lines),
                 "word_count": len(raw_text.split()),
                 "language": target_lang,
+                "available_languages": installed,
+                "language_warning": language_warning,
                 "latency_ms": latency_ms,
                 "capture_meta": capture_meta,
             }

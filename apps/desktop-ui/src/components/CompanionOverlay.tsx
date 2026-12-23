@@ -29,9 +29,11 @@ import {
   SkipForward,
   SkipBack,
   Headphones,
+  Minus,
 } from "lucide-react";
 import { AudioWaveform } from "./AudioWaveform";
 import { ActionCard } from "./ActionCard";
+import { MessageContent } from "./MessageContent";
 import { ModelSetupBanner } from "./ModelSetupBanner";
 import { SystemTelemetryModal } from "./SystemTelemetryModal";
 import { SettingsModal } from "./SettingsModal";
@@ -146,6 +148,7 @@ export const CompanionOverlay: React.FC = () => {
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
   const [wakeWordStatus, setWakeWordStatus] = useState<WakeWordStatus | null>(null);
   const [isPinned, setIsPinned] = useState(false);
+  const [coreVersion, setCoreVersion] = useState<string>("");
 
   useEffect(() => {
     const updateReminders = () => {
@@ -229,36 +232,44 @@ export const CompanionOverlay: React.FC = () => {
     }
   };
 
+  const tauriInvoke = (cmd: string, args?: Record<string, unknown>) => {
+    const tauri = (window as unknown as {
+      __TAURI__?: { core?: { invoke?: (c: string, a?: Record<string, unknown>) => Promise<unknown> } };
+    }).__TAURI__;
+    return tauri?.core?.invoke ? tauri.core.invoke(cmd, args) : null;
+  };
+
+  // Always-on-top is off by default and only ever set by the user here.
   const fetchPinStatus = useCallback(() => {
-    // @ts-expect-error pywebview JS bridge
-    if (window.pywebview?.api?.get_on_top) {
-      // @ts-expect-error pywebview JS bridge
-      window.pywebview.api.get_on_top().then((status: boolean) => setIsPinned(status));
-    } else {
-      fetch("http://127.0.0.1:8420/api/desktop/pin")
-        .then((res) => res.json())
-        .then((data) => {
-          if (typeof data.is_on_top === "boolean") setIsPinned(data.is_on_top);
-        })
-        .catch(() => {});
-    }
+    fetch("http://127.0.0.1:8420/api/health")
+      .then((res) => res.json())
+      .then((data) => {
+        if (typeof data.version === "string") setCoreVersion(data.version);
+      })
+      .catch(() => {});
   }, []);
 
   const handleTogglePin = async () => {
-    // @ts-expect-error pywebview JS bridge
-    if (window.pywebview?.api?.toggle_on_top) {
-      // @ts-expect-error pywebview JS bridge
-      const newStatus = await window.pywebview.api.toggle_on_top();
-      setIsPinned(newStatus);
-    } else {
+    const next = !isPinned;
+    const result = tauriInvoke("set_always_on_top", { enabled: next });
+    if (result) {
       try {
-        const res = await fetch("http://127.0.0.1:8420/api/desktop/pin", { method: "POST" });
-        const data = await res.json();
-        if (typeof data.is_on_top === "boolean") setIsPinned(data.is_on_top);
+        setIsPinned(Boolean(await result));
+        return;
       } catch (err) {
         console.error("Failed to toggle pin state:", err);
       }
     }
+    // @ts-expect-error pywebview JS bridge (legacy Windows shell)
+    if (window.pywebview?.api?.toggle_on_top) {
+      // @ts-expect-error pywebview JS bridge
+      setIsPinned(await window.pywebview.api.toggle_on_top());
+    }
+  };
+
+  const handleMinimize = () => {
+    const result = tauriInvoke("minimize_overlay_command");
+    if (!result) dismissOverlay();
   };
 
   const handleToggleWakeWord = async () => {
@@ -461,6 +472,9 @@ export const CompanionOverlay: React.FC = () => {
           {/* Title & Badge */}
           <div className="flex items-center gap-2">
             <h1 className="font-bold text-sm tracking-wide text-slate-100 whitespace-nowrap">Aegis AI</h1>
+            {coreVersion && (
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700/60" title="Core version">v{coreVersion}</span>
+            )}
             <button
               onClick={() => setIsSettingsOpen(true)}
               title="Shortcut to summon Aegis AI (Click to change in Settings)"
@@ -586,6 +600,14 @@ export const CompanionOverlay: React.FC = () => {
           </button>
 
           <button
+            onClick={handleMinimize}
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 hover:text-white transition"
+            title="Minimize (Alt+Space or tray to reopen)"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </button>
+
+          <button
             onClick={dismissOverlay}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 border border-slate-700/60 text-slate-400 hover:text-rose-400 transition"
             title="Dismiss Overlay (ESC)"
@@ -647,7 +669,7 @@ export const CompanionOverlay: React.FC = () => {
                   : "bg-slate-800/70 border border-slate-700/50 text-slate-200 rounded-tl-none shadow-sm"
               }`}
             >
-              <div className="whitespace-pre-wrap font-sans">{msg.content}</div>
+              <div className="font-sans"><MessageContent content={msg.content} /></div>
 
               {msg.role === "assistant" && msg.content && (
                 <div className="mt-2 pt-2 border-t border-slate-700/40 flex items-center justify-between text-[11px] text-slate-400">

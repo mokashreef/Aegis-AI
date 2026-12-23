@@ -16,7 +16,9 @@ async def test_ocr_engine_available_languages():
     engine = ScreenOCREngine()
     langs = engine.get_available_languages()
     assert isinstance(langs, list)
-    assert len(langs) > 0
+    # Honest empty list when no OCR engine/languages are installed;
+    # never pretend Arabic OCR exists (that garbled Arabic text).
+    assert all(isinstance(tag, str) for tag in langs)
 
 
 @pytest.mark.asyncio

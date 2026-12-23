@@ -194,6 +194,34 @@ fn configure_core_env(app: &AppHandle, command: &mut Command) {
     }
 }
 
+/// Kill a stale aegis-core from a previous install that owns the port.
+/// Returning with a mismatch error left the UI hanging forever on
+/// "core not connected" (Mohammad, v1.4.0): replace it instead.
+fn kill_stale_core() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = Command::new("taskkill")
+            .args(["/F", "/IM", "aegis-core.exe"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = Command::new("pkill")
+            .args(["-f", "aegis-core"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    thread::sleep(Duration::from_millis(800));
+}
+
 /// Spawn the core if needed and wait (bounded) for its health endpoint.
 fn ensure_core_running(app: &AppHandle, shared: &SharedCore) {
     let port = core_port();
@@ -207,16 +235,20 @@ fn ensure_core_running(app: &AppHandle, shared: &SharedCore) {
             state.last_error = None;
             return;
         }
-        // Stale core from a previous version owns the port. Do not adopt it;
-        // surface the mismatch instead of silently serving old behaviour.
-        let mut state = shared.lock().expect("core state poisoned");
-        state.last_error = Some(format!(
-            "Aegis core {} is still running from a previous version; close it (tray Quit) and reopen Aegis {}.",
+        eprintln!(
+            "[aegis] stale core {} on port {port}; replacing with {}",
             running.as_deref().unwrap_or("unknown"),
             env!("CARGO_PKG_VERSION")
-        ));
-        eprintln!("[aegis] {}", state.last_error.as_deref().unwrap_or(""));
-        return;
+        );
+        kill_stale_core();
+        if core_healthy(port) {
+            let mut state = shared.lock().expect("core state poisoned");
+            state.last_error = Some(format!(
+                "old Aegis core {} still owns port {port}; close it from Task Manager",
+                running.as_deref().unwrap_or("unknown")
+            ));
+            return;
+        }
     }
 
     let Some(mut command) = core_command(app) else {
@@ -241,7 +273,7 @@ fn ensure_core_running(app: &AppHandle, shared: &SharedCore) {
                 state.adopted = false;
                 state.last_error = None;
             }
-            let deadline = Instant::now() + Duration::from_secs(30);
+            let deadline = Instant::now() + Duration::from_secs(60);
             while Instant::now() < deadline {
                 if core_healthy(port) {
                     eprintln!("[aegis] core healthy on 127.0.0.1:{port}");
@@ -250,7 +282,7 @@ fn ensure_core_running(app: &AppHandle, shared: &SharedCore) {
                 thread::sleep(Duration::from_millis(250));
             }
             let mut state = shared.lock().expect("core state poisoned");
-            state.last_error = Some("core did not become healthy within 30s".to_string());
+            state.last_error = Some("core did not become healthy within 60s".to_string());
         }
         Err(error) => {
             let mut state = shared.lock().expect("core state poisoned");
@@ -294,10 +326,14 @@ fn supervise_core(app: AppHandle, shared: SharedCore) {
                         state.child = None;
                     }
                 }
-            } else if state.adopted && !core_healthy(core_port()) {
-                // The external core went away; take over supervision.
+            } else if state.child.is_none() && !core_healthy(core_port()) {
+                // Nothing running (spawn failure, stale-core mismatch, or an
+                // adopted core that went away): keep retrying instead of
+                // leaving the UI on "core not connected" forever.
                 state.adopted = false;
                 restart = true;
+            } else if state.child.is_some() && core_healthy(core_port()) {
+                state.last_error = None;
             }
         }
         if restart {

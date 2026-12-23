@@ -357,8 +357,11 @@ export const CompanionOverlay: React.FC = () => {
     sendMessage(command);
   };
 
-  const handleSpeak = (text: string) => {
-    triggerVoiceSpeech(text);
+  const handleSpeak = async (text: string) => {
+    const ok = await triggerVoiceSpeech(text).catch(() => false);
+    if (!ok) {
+      handleVoiceNotice("تعذّر تشغيل الصوت العربي: تحقق من اتصال الإنترنت أو سجل logs/core.log");
+    }
   };
 
   const renderQuickActionIcon = (iconName: string) => {
@@ -508,7 +511,7 @@ export const CompanionOverlay: React.FC = () => {
                   : "Listening..."
                 : voiceStatus?.state === "speaking"
                 ? "Voice Output"
-                : "Ready"
+                : isConnected ? "متصل" : "جارٍ تشغيل النواة…"
             }
           />
 

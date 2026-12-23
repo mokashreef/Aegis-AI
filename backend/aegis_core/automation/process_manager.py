@@ -66,13 +66,11 @@ class ProcessManager:
         logger.info("Launching desktop application: %s", command)
         try:
             # On Windows, launch target directly with window suppression
-            flags = 0
+            # GUI apps must show their window: CREATE_NO_WINDOW only
+            # suppresses a console for console children; never set
+            # hiding the window here (that hid Chrome).
+            flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
             startupinfo = None
-            if os.name == "nt":
-                flags = subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS
-                startupinfo = subprocess.STARTUPINFO()
-                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-                startupinfo.wShowWindow = 0
             proc = subprocess.Popen(
                 command,
                 shell=False,

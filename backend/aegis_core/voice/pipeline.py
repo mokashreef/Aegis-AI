@@ -71,7 +71,7 @@ class VoicePipelineController:
                     )
                     no_win = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
                     subprocess.Popen(
-                        ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                        ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-NonInteractive", "-Command", ps_cmd],
                         shell=False,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
@@ -95,6 +95,8 @@ class VoicePipelineController:
                 proc = await asyncio.create_subprocess_exec(
                     "powershell",
                     "-NoProfile",
+                    "-WindowStyle",
+                    "Hidden",
                     "-NonInteractive",
                     "-Command",
                     ps_cmd,

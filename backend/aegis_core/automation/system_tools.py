@@ -130,7 +130,13 @@ class OpenUrlTool(BaseTool):
             ):
                 target_url = f"https://www.{target_url}.com"
             else:
-                target_url = f"https://www.google.com/search?q={urllib.parse.quote_plus(target_url)}&btnI=1"
+                # Never turn an unknown site name into a Google search:
+                # search happens only on an explicit search request, which
+                # the intent router already encodes as a search URL.
+                return ToolResult(
+                    success=False,
+                    error=f"ما عرفت الموقع المقصود بـ«{target_url}». قلي اسمه أو رابطه الكامل وبفتحه مباشرة.",
+                )
 
         browser_choice = browser.strip().lower()
         if not browser_choice:

@@ -31,7 +31,7 @@ def test_prompt_is_personal_assistant_not_support_desk():
 def test_window_not_always_on_top_and_installer_kills_running():
     conf = json.loads((ROOT / "apps/desktop-ui/src-tauri/tauri.conf.json").read_text())
     assert conf["app"]["windows"][0]["alwaysOnTop"] is False
-    assert conf["version"] == "1.2.0"
+    assert conf["version"] == "1.3.0"
     hooks = (ROOT / "apps/desktop-ui/src-tauri/nsis/hooks.nsh").read_text()
     assert "NSIS_HOOK_PREINSTALL" in hooks
     assert "taskkill /F /T /IM aegis-core.exe" in hooks

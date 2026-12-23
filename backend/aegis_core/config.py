@@ -54,7 +54,7 @@ class Settings(BaseSettings):
 
     # Core Application Metadata
     app_name: str = Field(default="Aegis AI", description="Application display name")
-    app_version: str = Field(default="1.2.0", description="Semantic version string")
+    app_version: str = Field(default="1.3.0", description="Semantic version string")
     debug: bool = Field(default=False, description="Debug mode toggle for verbose telemetry")
     environment: str = Field(default="development", description="Environment: development, test, production")
 
@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     ollama_host: str = Field(default="http://localhost:11434", description="Local Ollama instance endpoint")
     default_model: str = Field(default="llama3.2:latest", description="Primary model identifier for local inference")
     fallback_model: str = Field(default="mistral", description="Secondary fallback model")
-    request_timeout_seconds: float = Field(default=60.0, description="Maximum wait time for inference streaming")
+    request_timeout_seconds: float = Field(default=25.0, description="Maximum wait time for inference streaming")
     enable_cloud_fallback: bool = Field(
         default=True,
         description="Enable free, zero-key anonymous fallback endpoints (Pollinations) if Ollama is unreachable",

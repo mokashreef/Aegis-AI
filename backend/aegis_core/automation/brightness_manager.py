@@ -27,7 +27,7 @@ class BrightnessManager:
         try:
             no_win = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
             proc = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-NonInteractive", "-Command", ps_cmd],
                 capture_output=True,
                 text=True,
                 timeout=5,
@@ -60,7 +60,7 @@ class BrightnessManager:
         try:
             no_win = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
             subprocess.Popen(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-NonInteractive", "-Command", ps_cmd],
                 shell=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

@@ -285,31 +285,11 @@ class ScreenVisionAnalyzer:
                     f"{llm_answer}\n"
                 )
 
-        # Fallback structured context inspection
+        # Honest fallback: only the foreground window title and the OCR
+        # text actually read. No invented analysis.
+        excerpt = " ".join(ocr_text.split())[:400]
         if is_arabic:
-            response = (
-                f"تحليل الشاشة\n\n"
-                f"- **التطبيق / النافذة النشطة حالياً:** `{fg_window}`\n"
-                f"- **دقة العرض والشاشة:** `{width}x{height} بكسل`\n"
-                f"- **استفسارك:** `{query}`\n\n"
-                f"#### 🪟 التطبيقات والنوافذ البارزة على سطح المكتب:\n"
-                f"{windows_bullet}\n\n"
-                f"#### 🔍 تفاصيل التحليل:\n"
-                f"بناءً على فحص الشاشة الحالية والنافذة المفتوحة (`{fg_window}`)، "
-                f"تم فحص الإطار بنجاح والتحقق من التطبيق قيد العمل."
-            )
-        else:
-            response = (
-                f"Screen analysis\n\n"
-                f"- **Active Foreground Window:** `{fg_window}`\n"
-                f"- **Screen Resolution:** `{width}x{height} px`\n"
-                f"- **Query:** `{query}`\n\n"
-                f"#### 🪟 Visible Desktop Windows:\n"
-                f"{windows_bullet}\n\n"
-                f"#### 🔍 Context Summary:\n"
-                f"Based on live in-process desktop inspection, your active focus is on `{fg_window}`."
-            )
-        return response
-
+            return f"النافذة النشطة: {fg_window}.\nالنص المقروء من الشاشة: {excerpt}"
+        return f"Active window: {fg_window}.\nText read from screen: {excerpt}"
 
 screen_vision_analyzer = ScreenVisionAnalyzer()

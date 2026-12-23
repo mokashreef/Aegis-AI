@@ -8,7 +8,10 @@ and Windows Add/Remove Programs integration.
 import hashlib
 import logging
 import os
+import os
 import subprocess
+
+_NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -17,7 +20,7 @@ logger = logging.getLogger("aegis.installer")
 
 CSC_PATH_X64 = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 CSC_PATH_X86 = r"C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 
 def find_csc_compiler() -> Optional[str]:
@@ -103,7 +106,7 @@ class OneClickInstallerBuilder:
             logger.info("Portable archive not found. Invoking build_distribution.py...")
             import sys
             dist_script = self.scripts_dir / "build_distribution.py"
-            subprocess.run([sys.executable, str(dist_script)], cwd=str(self.project_root), check=True)
+            subprocess.run([sys.executable, str(dist_script)], cwd=str(self.project_root), check=True, stdin=subprocess.DEVNULL, creationflags=_NO_WINDOW)
 
         if not zip_pkg.exists():
             raise FileNotFoundError(f"Failed to generate portable package at: {zip_pkg}")
@@ -131,7 +134,7 @@ class OneClickInstallerBuilder:
         ]
 
         logger.info(f"Compiling One-Click Installer via {csc}...")
-        result = subprocess.run(cmd, cwd=str(self.project_root), capture_output=True, text=True)
+        result = subprocess.run(cmd, cwd=str(self.project_root), capture_output=True, text=True, stdin=subprocess.DEVNULL, creationflags=_NO_WINDOW)
 
         if result.returncode != 0:
             logger.error(f"CSC Compilation failed:\nSTDOUT: {result.stdout}\nSTDERR: {result.stderr}")
@@ -167,11 +170,11 @@ class OneClickInstallerBuilder:
         status = self.get_status()
         if not status["available"] or not status["file_path"]:
             # If installer file does not exist, just open the releases folder
-            subprocess.run(["explorer.exe", str(self.releases_dir.resolve())])
+            subprocess.run(["explorer.exe", str(self.releases_dir.resolve())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW)
             return {"status": "opened_dir", "path": str(self.releases_dir.resolve())}
 
         file_path = status["file_path"]
-        subprocess.run(["explorer.exe", f"/select,{file_path}"])
+        subprocess.run(["explorer.exe", f"/select,{file_path}"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW)
         return {"status": "opened_file", "path": file_path}
 
     def launch_installer(self) -> Dict[str, Any]:
@@ -181,7 +184,7 @@ class OneClickInstallerBuilder:
             raise FileNotFoundError("One-Click Installer has not been built yet.")
 
         file_path = status["file_path"]
-        subprocess.Popen([file_path], cwd=str(self.releases_dir))
+        subprocess.Popen([file_path], cwd=str(self.releases_dir), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW)
         return {"status": "launched", "path": file_path}
 
 

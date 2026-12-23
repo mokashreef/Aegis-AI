@@ -129,8 +129,9 @@ try {{
             try:
                 no_win = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
                 proc = subprocess.run(
-                    ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path.resolve())],
+                    ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", str(script_path.resolve())],
                     capture_output=True,
+                    stdin=subprocess.DEVNULL,
                     text=True,
                     timeout=8,
                     creationflags=no_win,
@@ -152,27 +153,15 @@ try {{
             except Exception as exc:
                 logger.debug("PowerShell screenshot fallback failed: %s", exc)
 
-        # 3. Tertiary: Graceful fallback for non-GUI / headless test environments
-        dummy_png = (
-            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4"
-            b"\x00\x00\x00\nIDATx\x9cc`\x00\x00\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
-        )
-        out_path.write_bytes(dummy_png)
-        b64 = base64.b64encode(dummy_png).decode("utf-8")
-        elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
+        # 3. Honest failure: never fabricate a screenshot. A simulated
+        # 1x1 image reported as success made the vision layer hallucinate
+        # screen contents on Windows.
         return {
-            "success": True,
-            "path": str(out_path.resolve()),
-            "size_bytes": len(dummy_png),
-            "width": 1,
-            "height": 1,
-            "latency_ms": elapsed_ms,
-            "method": "simulated_headless",
-            "base64": f"data:image/png;base64,{b64}",
-            "simulated": True,
-            "message": "Generated snapshot (headless fallback).",
+            "success": False,
+            "error": "screen_capture_failed",
+            "message": "تعذر التقاط صورة الشاشة.",
+            "latency_ms": round((time.perf_counter() - start_time) * 1000, 2),
         }
-
 
 # Global screen capture engine singleton
 screen_capture = ScreenCaptureEngine()

@@ -109,9 +109,11 @@ def test_tts_piper_never_reaches_edge(monkeypatch):
     assert not seen["voice"].startswith("piper-")
 
 
-def test_wake_word_toggle_cancels_pending_start():
+def test_wake_word_toggle_cancels_pending_start(monkeypatch):
     from aegis_core.voice.wake_word import WakeWordListener
     listener = WakeWordListener()
+    # No real microphone/model download in tests (CI has no PortAudio).
+    monkeypatch.setattr(listener, "start", lambda: True)
     listener.set_enabled(True)
     listener.set_enabled(False)
     assert listener.desired_enabled is False

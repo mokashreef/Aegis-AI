@@ -5,4 +5,5 @@ def pytest_runtest_logreport(report):
     # as annotations since job logs need sign-in.
     if report.failed:
         text = str(report.longrepr)[:900].replace("\n", " | ")
-        print(f"::error title=pytest::{report.nodeid} :: {text}")
+        import os as _os
+        _os.write(1, f"\n::error title=pytest::{report.nodeid} :: {text}\n".encode())

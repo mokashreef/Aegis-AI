@@ -37,6 +37,8 @@ export function useAegisWebSocket(
   const [agentStatus, setAgentStatus] = useState<AgentStatus>({ state: "idle" });
   const [pendingConfirmation, setPendingConfirmation] = useState<ConfirmationRequest | null>(null);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
+  const [lastUiAction, setLastUiAction] = useState<{action: string; at: number} | null>(null);
+  const lastErrorRef = useRef("");
 
   const socketRef = useRef<WebSocket | null>(null);
   const pendingRef = useRef<string[]>([]);
@@ -213,7 +215,7 @@ export function useAegisWebSocket(
                 latencyMs,
                 firstTokenMs,
               });
-            } else if (full) {
+            } else if (full && full !== lastErrorRef.current) {
               setMessages((prev) => [
                 ...prev,
                 {
@@ -309,6 +311,8 @@ export function useAegisWebSocket(
             if (streamingIdRef.current) finishStreamingBubble({});
             setIsStreaming(false);
             setAgentStatus({ state: "idle" });
+            if (lastErrorRef.current === message) break;
+            lastErrorRef.current = message;
             setMessages((prev) => [
               ...prev,
               {
@@ -319,6 +323,10 @@ export function useAegisWebSocket(
                 isError: true,
               },
             ]);
+            break;
+          }
+          case "ui_action": {
+            setLastUiAction({ action: String(data.action ?? ""), at: Date.now() });
             break;
           }
           case "reminder_alert": {
@@ -458,6 +466,7 @@ export function useAegisWebSocket(
     agentStatus,
     pendingConfirmation,
     lastLatencyMs,
+    lastUiAction,
     sendMessage,
     cancel,
     confirmPending,

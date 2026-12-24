@@ -122,6 +122,13 @@ class SessionManager:
         """
         q = (query or "").strip()
         if not q:
+            # Empty query = most recent memory (panel opens on latest).
+            with self.engine.get_connection() as conn:
+                rows = conn.execute(
+                    "SELECT id, session_id, role, content, created_at FROM messages "
+                    "ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+            return [dict(r) for r in rows]
+        if not q:
             return []
         escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         with self.engine.get_connection() as conn:

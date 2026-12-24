@@ -5,6 +5,10 @@ using Microsoft Edge Neural speech synthesis with local SAPI offline fallback.
 """
 
 import importlib.util
+import re as _re
+
+def re_fullmatch_rate(v: str) -> bool:
+    return bool(_re.fullmatch(r"\d{1,3}%", v.strip()))
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from aegis_core.utils.logger import logger
@@ -44,7 +48,7 @@ def detect_text_language(text: str) -> str:
 def voice_for_text(text: str, requested: Optional[str] = None) -> str:
     """Pick a voice matching the reply language.
 
-    Mohammad reported Arabic replies spoken in an English voice: the
+    Arabic replies must never be spoken in an English voice: the
     requested/default voice must never override the text language.
     """
     lang = detect_text_language(text)
@@ -226,6 +230,8 @@ class NeuralTTSEngine:
         """Synthesizes text into MP3 audio bytes using neural voice models."""
         target_voice = voice_for_text(text, voice or self.default_voice)
         target_rate = rate or self.default_rate or "+0%"
+        if isinstance(target_rate, str) and re_fullmatch_rate(target_rate):
+            target_rate = "+" + target_rate.strip()
         clean_text = text.strip()
         if not clean_text:
             return b""
@@ -250,13 +256,20 @@ class NeuralTTSEngine:
                 except Exception as exc:
                     logger.warning("Piper neural synthesis failed for '%s': %s", model_key, exc)
 
+        # Piper voice not installed/failed: fall back to an explicit
+        # edge voice for the text language — a piper-* id must NEVER
+        # reach edge-tts (was: Invalid voice 'piper-...').
+        edge_voice = target_voice
+        if edge_voice.startswith("piper-"):
+            edge_voice = DEFAULT_VOICE if detect_text_language(clean_text) == "ar" else DEFAULT_ENGLISH_VOICE
+            logger.info("Piper voice unavailable; using edge voice %s", edge_voice)
         # 2. Cloud Edge Neural Synthesis (free, no key; needs internet)
         edge_error: Optional[Exception] = None
         if edge_tts_available():
             try:
                 import edge_tts
 
-                communicate = edge_tts.Communicate(clean_text, target_voice, rate=target_rate)
+                communicate = edge_tts.Communicate(clean_text, edge_voice, rate=target_rate)
                 chunks = []
                 async for chunk in communicate.stream():
                     if chunk["type"] == "audio":

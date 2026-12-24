@@ -14,9 +14,6 @@ import {
   Trash2,
   RotateCcw,
   Keyboard,
-  Package,
-  FolderOpen,
-  CheckCircle,
   Loader2,
   Moon,
   Circle,
@@ -35,7 +32,6 @@ import {
   UserSettings,
   VoiceCatalogItem,
   QuickActionItem,
-  InstallerStatus,
   VoiceServiceStatus,
   WakeWordStatus,
 } from "../types";
@@ -44,10 +40,6 @@ import {
   playVoicePreview,
   updateSettings,
   clearSessionHistory,
-  fetchInstallerStatus,
-  buildOneClickInstaller,
-  openInstallerFolder,
-  launchInstaller,
   fetchVoiceServiceStatus,
   fetchOnboardingStatus,
   pullModelStream,
@@ -128,11 +120,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [wakeNotice, setWakeNotice] = useState<string | null>(null);
   const [wakeThreshold, setWakeThreshold] = useState<number | null>(null);
 
-  // One-Click Installer state
-  const [installerStatus, setInstallerStatus] = useState<InstallerStatus | null>(null);
-  const [isBuildingInstaller, setIsBuildingInstaller] = useState(false);
-  const [installerError, setInstallerError] = useState<string | null>(null);
-  const [installerSuccess, setInstallerSuccess] = useState(false);
 
   const handleRecordKeyDown = (e: React.KeyboardEvent) => {
     e.preventDefault();
@@ -169,9 +156,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       fetchVoiceCatalog()
         .then(setVoices)
         .catch((err) => console.error("Failed fetching voice catalog:", err));
-      fetchInstallerStatus()
-        .then(setInstallerStatus)
-        .catch((err) => console.error("Failed fetching installer status:", err));
       fetchVoiceServiceStatus()
         .then(setVoiceService)
         .catch(() => setVoiceService(null));
@@ -227,7 +211,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setLocalSettings({ ...localSettings, stt_model: model });
     setSttNotice(null);
     try {
-      const saved = await updateSettings({ stt_model: model });
+      const saved = await updateSettings({ whisper_model_size: model });
       onSettingsUpdated(saved);
       setSttNotice(
         lang === "ar"
@@ -289,22 +273,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ? `لم تُحفظ الحساسية — النواة لم تستجب${developerMode && err instanceof Error ? `: ${err.message}` : ""}.`
           : `Sensitivity was not saved — the core did not respond${developerMode && err instanceof Error ? `: ${err.message}` : ""}.`
       );
-    }
-  };
-
-  const handleBuildInstaller = async () => {
-    setIsBuildingInstaller(true);
-    setInstallerError(null);
-    setInstallerSuccess(false);
-    try {
-      const res = await buildOneClickInstaller();
-      setInstallerStatus(res);
-      setInstallerSuccess(true);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "فشل إنشاء ملف التثبيت";
-      setInstallerError(msg);
-    } finally {
-      setIsBuildingInstaller(false);
     }
   };
 
@@ -1325,137 +1293,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               
-              {developerMode && (
-              <>
-              {/* One-Click Installer Packager (developer mode only) */}
-              <div
-                className={`p-4 rounded-xl border space-y-3 ${
-                  isLight ? "bg-slate-50 border-slate-200" : "bg-slate-900/60 border-slate-800"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Package className="w-4 h-4 text-sky-400" />
-                    <div>
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
-                        {lang === "ar"
-                          ? "إنشاء ملف تثبيت تلقائي بنقرة واحدة (One-Click Installer)"
-                          : "One-Click Windows Installer Packager"}
-                      </h3>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        {lang === "ar"
-                          ? "توليد ملف تثبيت ويندوز ذاتي التشغيل (AegisAI-Setup.exe) مدمج به كافة الملفات واختصارات سطح المكتب"
-                          : "Compile a self-contained standalone Windows setup executable with desktop shortcuts"}
-                      </p>
-                    </div>
-                  </div>
-                  {installerStatus?.available && (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                      v{installerStatus.version} • {installerStatus.size_mb} MB
-                    </span>
-                  )}
-                </div>
-
-                {/* Status & Details */}
-                {installerStatus?.available && (
-                  <div
-                    className={`p-3 rounded-lg border text-xs font-mono space-y-1.5 ${
-                      isLight ? "bg-white border-slate-200 text-slate-700" : "bg-slate-950/50 border-slate-800 text-slate-300"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">اسم الملف:</span>
-                      <span className="text-sky-400 font-bold">{installerStatus.file_name}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">الحجم:</span>
-                      <span>{installerStatus.size_mb} MB ({installerStatus.size_bytes.toLocaleString()} bytes)</span>
-                    </div>
-                    {installerStatus.sha256 && (
-                      <div className="flex items-center justify-between text-[10px] text-slate-400">
-                        <span>SHA-256:</span>
-                        <span className="truncate max-w-[240px] text-slate-500">{installerStatus.sha256}</span>
-                      </div>
-                    )}
-                    {installerStatus.last_modified && (
-                      <div className="flex items-center justify-between text-[10px] text-slate-400">
-                        <span>آخر تحديث:</span>
-                        <span>{installerStatus.last_modified}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {installerError && (
-                  <div className="p-2.5 rounded-lg bg-rose-950/40 border border-rose-800 text-rose-300 text-xs">
-                    {installerError}
-                  </div>
-                )}
-
-                {installerSuccess && (
-                  <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-medium">
-                    <CheckCircle className="w-3.5 h-3.5" />
-                    <span>
-                      {lang === "ar"
-                        ? "تم إنشاء ملف التثبيت التلقائي بنجاح في مجلد releases!"
-                        : "One-Click installer built successfully in releases directory!"}
-                    </span>
-                  </div>
-                )}
-
-                {/* Action Buttons */}
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    onClick={handleBuildInstaller}
-                    disabled={isBuildingInstaller}
-                    className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold transition shadow-sm ${
-                      isBuildingInstaller
-                        ? "bg-sky-700 text-sky-200 cursor-wait opacity-80"
-                        : "bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white"
-                    }`}
-                  >
-                    {isBuildingInstaller ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>{lang === "ar" ? "جاري إنشاء ملف التثبيت..." : "Building Installer..."}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Package className="w-3.5 h-3.5" />
-                        <span>
-                          {lang === "ar"
-                            ? "إنشاء ملف تثبيت تلقائي بنقرة واحدة (Build Installer)"
-                            : "Build One-Click Installer (.exe)"}
-                        </span>
-                      </>
-                    )}
-                  </button>
-
-                  {installerStatus?.available && (
-                    <>
-                      <button
-                        onClick={() => openInstallerFolder()}
-                        title={lang === "ar" ? "فتح مجلد التثبيت" : "Open Folder"}
-                        className="flex items-center gap-1.5 py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition"
-                      >
-                        <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
-                        <span>{lang === "ar" ? "فتح المجلد" : "Folder"}</span>
-                      </button>
-                      <button
-                        onClick={() => launchInstaller()}
-                        title={lang === "ar" ? "تشغيل المثبت الآن" : "Run Installer"}
-                        className="flex items-center gap-1.5 py-2 px-3 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 border border-emerald-500/40 text-white text-xs font-medium transition"
-                      >
-                        <Play className="w-3.5 h-3.5" />
-                        <span>{lang === "ar" ? "تشغيل المثبت" : "Run Setup"}</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-              </>
-              )}
-
+              {/* One-Click Installer removed in v2.2.0 */}
               {/* Clear History */}
               <div
                 className={`p-4 rounded-xl border flex items-center justify-between ${
@@ -1491,7 +1329,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           }`}
         >
           <span className="text-[11px] text-slate-400 font-mono">
-            Aegis AI v2.1.0
+            Aegis AI v2.2.0
           </span>
           <button
             onClick={onClose}

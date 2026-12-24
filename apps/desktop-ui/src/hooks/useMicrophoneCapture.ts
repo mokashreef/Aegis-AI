@@ -223,7 +223,8 @@ export function useMicrophoneCapture(
 
         animationFrameRef.current = requestAnimationFrame(updateVolume);
       };
-      updateVolume();
+      // VAD loop starts after MediaRecorder.start() below (v2.2.0:
+      // starting it here found no recorder and died immediately).
 
       // Determine supported mime type
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
@@ -313,6 +314,7 @@ export function useMicrophoneCapture(
       };
 
       mediaRecorder.start(200);
+      updateVolume();
       setIsRecording(true);
     } catch (err: unknown) {
       console.error("Microphone access error:", err);

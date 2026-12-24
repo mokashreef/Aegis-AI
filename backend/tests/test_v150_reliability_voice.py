@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_arabic_reply_gets_arabic_voice():
-    assert detect_text_language("افتح موقع كود التطور") == "ar"
+    assert detect_text_language("افتح موقع يوتيوب") == "ar"
     assert voice_for_text("تم فتح الموقع بنجاح").startswith("ar-")
 
 

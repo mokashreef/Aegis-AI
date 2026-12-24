@@ -417,7 +417,7 @@ def test_wakeword_status_honest_english_only(tmp_path):
 # Packaging / version
 # --------------------------------------------------------------------------
 def test_v200_packaging_and_version():
-    assert settings.app_version == "2.1.0"
+    assert settings.app_version == "2.2.0"
     requirements = (REPO_ROOT / "backend" / "requirements.txt").read_text(encoding="utf-8")
     for package in ("faster-whisper", "onnxruntime", "numpy", "sounddevice", "edge-tts"):
         assert any(line.startswith(package) for line in requirements.splitlines()), package

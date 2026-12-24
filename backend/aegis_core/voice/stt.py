@@ -361,6 +361,18 @@ class FasterWhisperEngine:
                 vad_parameters=dict(min_silence_duration_ms=300),
             )
             text = " ".join(segment.text.strip() for segment in segments).strip()
+            if not text:
+                # VAD can swallow quiet speech whole (0 chars): retry
+                # once without it before declaring silence (v2.2.0).
+                logger.info("STT empty with VAD; retrying without VAD (bytes=%d)",
+                            audio_path.stat().st_size if audio_path.exists() else 0)
+                segments2, info2 = self._model.transcribe(
+                    str(audio_path), beam_size=1, language=language,
+                    condition_on_previous_text=False, vad_filter=False,
+                )
+                text = " ".join(seg.text.strip() for seg in segments2).strip()
+                if text:
+                    info = info2
         except STTUnavailableError:
             raise
         except Exception as exc:

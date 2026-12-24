@@ -45,8 +45,8 @@ def test_mohammad_literal_phrases():
     drive = route("افتح الملفات على قرص الدي")
     assert drive["name"] == "launch_application"
     assert drive["arguments"] == {"app_name": "explorer", "path": "D:\\"}
-    assert route("افتح موقع وكالة كود التطور")["arguments"]["url"] == "https://code-elta6ur.net"
-    assert route("افتح موقع كود التطور")["arguments"]["url"] == "https://code-elta6ur.net"
+    assert route("افتح موقع وكالة يوتيوب")["arguments"]["url"] == "https://www.youtube.com"
+    assert route("افتح موقع يوتيوب")["arguments"]["url"] == "https://www.youtube.com"
     screen = route("شو على شاشتي؟")
     assert screen["name"] == "analyze_screen"
 
@@ -364,7 +364,7 @@ def test_memory_search_and_delete_real_sqlite():
         assert [r["id"] for r in results] == [second, first]  # newest first
         assert results[0]["role"] == "assistant"
         assert results[0]["created_at"]
-        assert mgr.search_messages("") == []
+        assert len(mgr.search_messages("")) >= 2  # empty = latest
         assert mgr.search_messages("غير موجود أبدا") == []
         # Wildcards are literal, not pattern magic.
         assert mgr.search_messages("%") == []

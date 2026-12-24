@@ -22,7 +22,7 @@ CONTENT_TOOLS = {
     "get_clipboard",
     "analyze_screen",
     "extract_screen_text",
-    "query_documents",
+    "query_document",
     "get_datetime",
     "get_weather",
     "get_system_telemetry",
@@ -133,11 +133,43 @@ def localize_tool_text(
                 return template.format(*match.groups())
             except (IndexError, KeyError):
                 return template
+    if re.search(r"WinError|Traceback|\[Errno|AppData|\\Temp\\|/tmp/", cleaned):
+        return _GENERIC_AR[bool(success)] if language == "ar" else _GENERIC_EN[bool(success)]
     if tool_name in CONTENT_TOOLS:
         return cleaned
     if language == "ar" and not has_arabic(cleaned):
         # A remaining raw English status sentence must not reach an
         # Arabic user verbatim; keep identifiers out of the reply.
-        if len(cleaned) <= 200 and "\n" not in cleaned:
-            return _GENERIC_AR[bool(success)]
+        return _GENERIC_AR[bool(success)]
     return cleaned
+
+
+# --- v2.2.0 deterministic simple answers (never reach the model) ---
+_WEEKDAYS_AR = ["الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"]
+_MONTHS_AR = ["كانون الثاني","شباط","آذار","نيسان","أيار","حزيران","تموز","آب","أيلول","تشرين الأول","تشرين الثاني","كانون الأول"]
+
+def deterministic_reply(text: str, language: str = "ar"):
+    """Instant answers for identity/date/time/greeting, or None."""
+    import datetime as _dt
+    raw = " ".join(str(text or "").strip().split())
+    low = raw.lower().strip(" ؟?!.،")
+    ar = re.sub(r"^(?:مرحبا|هلا|اهلا|أهلا|السلام عليكم|يا ايجيس|يا aegis|aegis)[\s،,]*", "", raw, flags=re.I).strip(" ؟?!.،")
+    now = _dt.datetime.now()
+    if re.fullmatch(r"(?:شو|ايش|ما|ماذا|ايه|إيه)?\s*(?:هو\s+)?(?:اسمك|اسمك\s+ايه)|مين\s+(?:انت|إنت)|من\s+انت|عرّ?ف\s+(?:عن\s+)?(?:نفسك|حالك)", ar) or \
+       re.fullmatch(r"(?:what(?:'s| is) your name|who are you|your name)", low):
+        return ("أنا Aegis، مساعدك الشخصي على سطح المكتب. بقدر أفتح مواقع وتطبيقات، أقرأ شاشتك، وأساعدك بالعربي والإنجليزي."
+                if language=="ar" else "I'm Aegis, your personal desktop assistant. I can open sites and apps, read your screen, and help in Arabic and English.")
+    if re.fullmatch(r"(?:شو|ايش|ما|كم|قديش|ايه)?\s*(?:هو\s+)?(?:ال)?تاريخ(?:\s+اليوم)?|تاريخ\s+اليوم|شو\s+اليوم|اي\s+يوم\s+(?:اليوم|احنا)|اليوم\s+(?:شو|ايش)", ar) or \
+       re.fullmatch(r"(?:what(?:'s| is) (?:the )?(?:date|day)(?: today)?|today'?s date|what day is (?:it|today))", low):
+        if language=="ar":
+            return f"اليوم {_WEEKDAYS_AR[now.weekday()]}، {now.day} {_MONTHS_AR[now.month-1]} {now.year}."
+        return now.strftime("Today is %A, %B %d, %Y.")
+    if re.fullmatch(r"(?:شو|ايش|ما|كم|قديش)?\s*(?:هو\s+)?(?:ال)?(?:وقت|ساعة)(?:\s+(?:هلق|الآن|الان|الحين))?|الساعة\s+كم|كم\s+الساعة", ar) or \
+       re.fullmatch(r"(?:what time is it|what(?:'s| is) the time|current time)", low):
+        t = now.strftime("%I:%M %p").lstrip("0")
+        return f"الساعة الآن {t}." if language=="ar" else f"It's {t} now."
+    if re.fullmatch(r"(?:مرحبا|هلا|اهلا|أهلا|السلام عليكم|صباح الخير|مساء الخير|هاي|hello|hi|hey)", low):
+        return "أهلاً فيك! كيف بقدر أساعدك اليوم؟" if language=="ar" else "Hello! How can I help you today?"
+    if re.fullmatch(r"(?:شكرا|شكراً|يسلمو|thank you|thanks)", low):
+        return "العفو، بأي وقت." if language=="ar" else "You're welcome, anytime."
+    return None

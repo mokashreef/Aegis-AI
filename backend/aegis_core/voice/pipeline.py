@@ -74,7 +74,9 @@ class VoicePipelineController:
             if audio_bytes:
                 self.last_speech_error_ar = self.last_speech_error_en = None
                 # Save to temporary file for Windows playback
-                temp_audio = settings.storage_dir / "cache" / "speech_output.mp3"
+                import uuid as _uuid
+                _ext = "wav" if audio_bytes[:4] == b"RIFF" else "mp3"
+                temp_audio = settings.storage_dir / "cache" / f"speech_{_uuid.uuid4().hex}.{_ext}"
                 temp_audio.parent.mkdir(parents=True, exist_ok=True)
                 temp_audio.write_bytes(audio_bytes)
 
@@ -83,13 +85,17 @@ class VoicePipelineController:
                 # not claim local playback happened there.
                 self.last_playback = "windows_media_player" if os.name == "nt" else "saved_for_ui_playback"
                 if os.name == "nt":
+                    # Wait for the FULL clip (was Start-Sleep 1s, which
+                    # killed playback after the first word).
                     ps_cmd = (
-                        f'$player = New-Object System.Media.SoundPlayer; '
-                        f'Add-Type -AssemblyName presentationCore; '
-                        f'$mediaPlayer = New-Object System.Windows.Media.MediaPlayer; '
-                        f'$mediaPlayer.Open("{temp_audio.resolve()}"); '
-                        f'$mediaPlayer.Play(); '
-                        f'Start-Sleep -Seconds 1;'
+                        'Add-Type -AssemblyName presentationCore; '
+                        '$mp = New-Object System.Windows.Media.MediaPlayer; '
+                        f'$mp.Open([uri]"{temp_audio.resolve()}"); '
+                        '$mp.Play(); '
+                        '$deadline = (Get-Date).AddSeconds(120); '
+                        'while (-not $mp.NaturalDuration.HasTimeSpan -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }; '
+                        'if ($mp.NaturalDuration.HasTimeSpan) { Start-Sleep -Seconds ([Math]::Ceiling($mp.NaturalDuration.TimeSpan.TotalSeconds) + 1) } else { Start-Sleep -Seconds 10 }; '
+                        '$mp.Close();'
                     )
                     no_win = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
                     subprocess.Popen(
@@ -111,16 +117,16 @@ class VoicePipelineController:
                 return False
             logger.info("Using local Windows SAPI fallback for speech output.")
             self.last_playback = "windows_sapi"
-            clean_text = text.replace('"', '""').replace("'", "''").strip()
-            if len(clean_text) > 400:
-                clean_text = clean_text[:400] + "... and more."
+            clean_text = text.strip()[:2000]
 
             if os.name == "nt":
                 ps_cmd = (
-                    f'Add-Type -AssemblyName System.Speech; '
-                    f'$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer; '
-                    f'$synth.Speak("{clean_text}");'
+                    'Add-Type -AssemblyName System.Speech; '
+                    '$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer; '
+                    '$synth.Speak($env:AEGIS_SPEAK_TEXT);'
                 )
+                import os as _os
+                _env = {**_os.environ, "AEGIS_SPEAK_TEXT": clean_text}
                 no_win = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
                 proc = await asyncio.create_subprocess_exec(
                     "powershell",
@@ -133,6 +139,7 @@ class VoicePipelineController:
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     creationflags=no_win,
+                    env=_env,
                 )
                 await proc.wait()
             return True
@@ -152,7 +159,17 @@ class VoicePipelineController:
         self.state = VoiceState.TRANSCRIBING
         try:
             logger.info("Transcribing audio file: %s", audio_path)
-            result = await asyncio.to_thread(self.stt.transcribe_file_detailed, audio_path)
+            _lang = None
+            try:
+                from aegis_core.memory.session_manager import session_manager as _sm
+                _pref = _sm.get_all_preferences().get("language")
+                if _pref in ("ar", "en"):
+                    _lang = _pref
+            except Exception:
+                _lang = None
+            result = await asyncio.to_thread(
+                lambda: self.stt.transcribe_file_detailed(audio_path, language=_lang)
+            )
             self.last_transcription_language = result.get("language")
             self.last_transcription_error_ar = self.last_transcription_error_en = None
             return result

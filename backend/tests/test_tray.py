@@ -67,11 +67,11 @@ def test_tray_manager_actions():
 
     # 2. Toggle wake word action
     with patch("aegis_core.voice.wake_word.wake_word_listener") as mock_ww:
-        mock_ww.is_running = False
+        mock_ww.is_running.return_value = False
         tray._on_toggle_wake_word()
         mock_ww.start.assert_called_once()
 
-        mock_ww.is_running = True
+        mock_ww.is_running.return_value = True
         tray._on_toggle_wake_word()
         mock_ww.stop.assert_called_once()
 

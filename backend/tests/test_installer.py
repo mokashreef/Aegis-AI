@@ -38,8 +38,8 @@ def test_api_installer_status():
     response = client.get("/api/desktop/installer/status")
     assert response.status_code == 200
     data = response.json()
-    assert "available" in data
-    assert "version" in data
+    assert data["available"] is False
+    assert data["removed"] is True
 
 
 def test_api_installer_build_mock():
@@ -58,8 +58,8 @@ def test_api_installer_build_mock():
         response = client.post("/api/desktop/installer/build")
         assert response.status_code == 200
         data = response.json()
-        assert data["available"] is True
-        assert data["file_name"] == "AegisAI-Setup.exe"
+        assert data["success"] is False
+        assert data["removed"] is True
 
 
 def test_api_installer_open_folder():
@@ -67,5 +67,5 @@ def test_api_installer_open_folder():
     with patch("subprocess.run") as mock_run:
         response = client.post("/api/desktop/installer/open-folder")
         assert response.status_code == 200
-        assert mock_run.called
+        assert response.json()["removed"] is True
 

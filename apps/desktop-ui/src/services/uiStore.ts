@@ -6,7 +6,9 @@ import { ChatMessage } from "../types";
  * memory separately.
  */
 
-const DEVELOPER_KEY = "aegis_developer_mode";
+// v2.2.0: versioned key — old silently-persisted developer mode
+// (technical data in every bubble) resets to OFF on upgrade.
+const DEVELOPER_KEY = "aegis_developer_mode_v2";
 const SESSIONS_KEY = "aegis_sessions_v1";
 const CURRENT_SESSION_KEY = "aegis_current_session";
 

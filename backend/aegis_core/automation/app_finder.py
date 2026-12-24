@@ -19,6 +19,35 @@ except ImportError:
     winreg = None
 
 
+# General Arabic -> Latin transliteration (v2.2.0): any app spoken in
+# Arabic ("انتيجرافيتي") can match its Latin index name (Antigravity).
+_AR_LATIN = {
+ "ا":"a","أ":"a","إ":"i","آ":"a","ب":"b","ت":"t","ث":"th","ج":"j","ح":"h","خ":"kh",
+ "د":"d","ذ":"th","ر":"r","ز":"z","س":"s","ش":"sh","ص":"s","ض":"d","ط":"t","ظ":"z",
+ "ع":"a","غ":"gh","ف":"f","ق":"q","ك":"k","ل":"l","م":"m","ن":"n","ه":"h","ة":"a",
+ "و":"w","ي":"y","ى":"a","ؤ":"w","ئ":"y","ء":"","ّ":"","ْ":"",
+}
+def transliterate_arabic(text: str) -> str:
+    out = []
+    for ch in str(text or ""):
+        if ch in _AR_LATIN:
+            out.append(_AR_LATIN[ch])
+        elif ch.isspace():
+            out.append(" ")
+        elif ch.isascii():
+            out.append(ch.lower())
+    t = "".join(out)
+    # Common spoken digraph collapses: "anti graviti" -> antigravity-ish
+    t = t.replace("gh", "g").replace("kh", "k").replace("sh", "sh")
+    return " ".join(t.split())
+
+def _squash(t: str) -> str:
+    t = re.sub(r"[^a-z0-9]", "", t.lower())
+    # Phonetic folds so Arabic-spoken names match Latin spellings:
+    # انتيجرافيتي -> antyjrafyty ~ antigravity.
+    return (t.replace("j", "g").replace("f", "v").replace("y", "i")
+             .replace("ph", "f").replace("c", "k"))
+
 KNOWN_SYSTEM_APPS: Dict[str, str] = {
     "notepad": "notepad.exe",
     "notes": "notepad.exe",
@@ -107,6 +136,7 @@ class AppFinder:
                                 subkey_name = winreg.EnumKey(parent_key, i)
                                 with winreg.OpenKey(parent_key, subkey_name) as subkey:
                                     val, _ = winreg.QueryValueEx(subkey, "")
+                                    val = os.path.expandvars(str(val).strip().strip('"')) if val else val
                                     if val and Path(val).exists():
                                         app_key = f"reg:{subkey_name.lower()}"
                                         candidates[app_key] = AppCandidate(
@@ -126,6 +156,22 @@ class AppFinder:
             Path(os.environ.get("PROGRAMDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
         ]
 
+        # Desktop shortcuts + per-user Programs (v2.2.0 wider index)
+        extra_dirs = [
+            Path.home() / "Desktop",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs",
+        ]
+        for sdir in extra_dirs:
+            if sdir.exists():
+                try:
+                    for link_path in list(sdir.rglob("*.lnk"))[:400]:
+                        name = link_path.stem
+                        if any(kw in name.lower() for kw in ["uninstall", "remove", "help", "readme"]):
+                            continue
+                        candidates.setdefault(f"lnk:{name.lower()}", AppCandidate(
+                            name=name, target=str(link_path.resolve()), source="desktop"))
+                except Exception:
+                    pass
         for sdir in start_dirs:
             if sdir.exists():
                 try:
@@ -153,6 +199,19 @@ class AppFinder:
         """Calculates a fuzzy match score (0.0 to 100.0) between query and candidate."""
         q = query.lower().strip()
         c = candidate.clean_name.lower().strip()
+        # Arabic-spoken name vs Latin candidate: compare transliterated.
+        if re.search(r"[\u0600-\u06ff]", q):
+            tq = transliterate_arabic(q)
+            sq, sc = _squash(tq), _squash(c)
+            if sq and sc:
+                if sq == sc:
+                    return 100.0
+                ratio = SequenceMatcher(None, sq, sc).ratio()
+                if ratio >= 0.72:
+                    return 60.0 + ratio * 38.0
+                if sq in sc or sc in sq:
+                    return 88.0
+            q = tq
 
         # 1. Exact match
         if q == c:
@@ -224,15 +283,39 @@ class AppFinder:
             res = best_candidate.to_dict()
             res["score"] = round(highest_score, 1)
             return res
-
         return None
+
+    def candidates_for(self, query: str, limit: int = 3) -> List[str]:
+        self.refresh_index()
+        scored = sorted(
+            ((self._score_similarity(query, c), c.name) for c in self._index),
+            reverse=True,
+        )
+        return [name for score, name in scored[:limit] if score >= 35.0]
 
     def launch(self, query: str) -> Dict[str, Any]:
         """Resolves an application by query and executes it safely on Windows."""
         match = self.find_app(query)
-        target = match["target"] if match else query.strip()
-        matched_name = match["name"] if match else query.strip()
-        score = match["score"] if match else 0.0
+        if not match:
+            # Fresh install may not be indexed yet: one forced refresh.
+            self.refresh_index(force=True)
+            match = self.find_app(query)
+        if not match:
+            # NEVER execute raw user text (was the WinError 2 source).
+            cands = self.candidates_for(query)
+            hint = (" أقرب الموجود: " + "، ".join(cands) + ".") if cands else ""
+            return {
+                "success": False,
+                "target": "",
+                "name": query.strip(),
+                "score": 0.0,
+                "candidates": cands,
+                "error": f"ما لقيت تطبيقاً باسم «{query.strip()}» على جهازك.{hint} تأكد إنه مثبّت أو قلي اسمه بشكل ثاني.",
+                "message": f"ما لقيت تطبيقاً باسم «{query.strip()}» على جهازك.{hint}",
+            }
+        target = match["target"]
+        matched_name = match["name"]
+        score = match["score"]
 
         from aegis_core.utils.spawn_log import log_spawn
 

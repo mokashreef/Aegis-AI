@@ -39,13 +39,13 @@ def test_screen_capture_failure_is_honest(monkeypatch):
 
 
 def test_no_simulated_screenshot_in_source():
-    src = (ROOT / "backend/aegis_core/automation/screen_capture.py").read_text()
+    src = (ROOT / "backend/aegis_core/automation/screen_capture.py").read_text(encoding="utf-8")
     assert "simulated_headless" not in src
     assert "-WindowStyle" in src and "Hidden" in src
 
 
 def test_gui_launch_does_not_hide_window():
-    src = (ROOT / "backend/aegis_core/automation/process_manager.py").read_text()
+    src = (ROOT / "backend/aegis_core/automation/process_manager.py").read_text(encoding="utf-8")
     assert "wShowWindow" not in src
 
 
@@ -55,6 +55,6 @@ def test_powershell_calls_hidden():
         "backend/aegis_core/voice/pipeline.py",
         "backend/aegis_core/automation/screen_capture.py",
     ]:
-        src = (ROOT / rel).read_text()
+        src = (ROOT / rel).read_text(encoding="utf-8")
         if "powershell" in src:
             assert "WindowStyle" in src, rel

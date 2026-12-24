@@ -48,11 +48,13 @@ BASE_MODEL_URL = "https://github.com/dscripka/openWakeWord/releases/download/v0.
 
 NO_MICROPHONE_AR = (
     "ما في ميكروفون متاح على هذا الجهاز، فكلمة التنبيه ما رح تشتغل. "
-    "وصّل ميكروفون وفعّلها من جديد، أو استخدم زر التحدث."
+    "وصّل ميكروفون وفعّلها من جديد، أو استخدم زر التحدث. "
+    "(كلمة التنبيه المتاحة hey_jarvis بالإنجليزية فقط؛ لا يوجد نموذج عربي مجاني.)"
 )
 NO_MICROPHONE_EN = (
     "No microphone is available on this device, so the wake word cannot run. "
-    "Connect a microphone and enable it again, or use push-to-talk."
+    "Connect a microphone and enable it again, or use push-to-talk. "
+    "(The available wake word hey_jarvis is English only; no free Arabic model.)"
 )
 
 _mic_probe_cache: Dict[str, Any] = {"at": 0.0, "value": None}

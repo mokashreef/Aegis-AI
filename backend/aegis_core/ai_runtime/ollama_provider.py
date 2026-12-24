@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from typing import Any, AsyncGenerator, Dict, List, Optional
 import httpx
 from aegis_core.ai_runtime.base import LLMChunk, LLMMessage, LLMProvider, LLMResponse
@@ -20,13 +21,17 @@ RECOMMENDED_MODELS = [
         "id": "qwen2.5:1.5b",
         "name": "Qwen 2.5 (1.5B)",
         "size_mb": 986,
-        "description": "Ultra-fast, low memory footprint. Optimal for CPUs and 8GB-16GB RAM PCs.",
+        "recommended": True,
+        "description": "Recommended: best Arabic quality at a small size (~1GB), fast on CPU.",
+        "description_ar": "الموصى به: أفضل عربي بحجم صغير (~1GB) وسريع على المعالج.",
     },
     {
         "id": "llama3.2:1b",
         "name": "Llama 3.2 (1B)",
         "size_mb": 1300,
-        "description": "Meta's lightweight model. Highly capable reasoning with minimal RAM usage.",
+        "recommended": False,
+        "description": "Alternative; weaker Arabic and larger than qwen2.5:1.5b.",
+        "description_ar": "بديل أضعف عربياً وأكبر من qwen2.5:1.5b.",
     },
     {
         "id": "llama3.2:3b",
@@ -44,6 +49,8 @@ class OllamaProvider(LLMProvider):
 
     def __init__(self, base_url: Optional[str] = None):
         self.base_url = (base_url or settings.ollama_host).rstrip("/")
+        self._health_cache: Optional[Dict[str, Any]] = None
+        self._health_cache_at: float = 0.0
 
     @staticmethod
     def get_ollama_executable() -> Optional[str]:
@@ -68,8 +75,12 @@ class OllamaProvider(LLMProvider):
         """Checks whether ollama executable exists on the Windows host."""
         return OllamaProvider.get_ollama_executable() is not None
 
-    async def probe_health(self, timeout_seconds: float = 1.5) -> Dict[str, Any]:
-        """Performs deep health inspection of the Ollama server and installed models."""
+    async def probe_health(self, timeout_seconds: float = 0.8) -> Dict[str, Any]:
+        """Fast local probe (<=0.8s default, 5s cache) so startup, health
+        and first-token paths never wait on a missing Ollama."""
+        now = time.monotonic()
+        if self._health_cache is not None and now - self._health_cache_at < 5.0:
+            return self._health_cache
         installed_on_host = self.is_ollama_installed()
         models = []
         server_running = False
@@ -86,15 +97,15 @@ class OllamaProvider(LLMProvider):
 
         if not server_running:
             status = "offline"
-            reason = "Ollama daemon is not running." if installed_on_host else "Ollama is not installed on this system."
+            reason = "Ollama مثبت بس مو شغال." if installed_on_host else "Ollama غير مثبت على هذا الجهاز."
         elif len(models) == 0:
             status = "needs_model"
-            reason = "Ollama server is active, but zero models have been downloaded."
+            reason = "Ollama شغال بس بلا موديلات؛ نزّل qwen2.5:1.5b بخطوة واحدة لردود محلية فورية."
         else:
             status = "ready"
             reason = None
 
-        return {
+        result = {
             "server_running": server_running,
             "installed_on_host": installed_on_host,
             "status": status,
@@ -104,6 +115,9 @@ class OllamaProvider(LLMProvider):
             "host": self.base_url,
             "recommended_models": RECOMMENDED_MODELS,
         }
+        self._health_cache = result
+        self._health_cache_at = time.monotonic()
+        return result
 
     async def is_available(self) -> bool:
         """Available ONLY if Ollama server is reachable AND at least one model is downloaded."""

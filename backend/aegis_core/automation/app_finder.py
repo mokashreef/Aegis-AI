@@ -247,7 +247,7 @@ class AppFinder:
                     "target": target,
                     "name": matched_name,
                     "score": score,
-                    "message": f"Successfully launched {matched_name}",
+                    "message": f"تم تشغيل {matched_name}.",
                 }
 
             # 2. Subprocess fallback
@@ -266,7 +266,7 @@ class AppFinder:
                 "name": matched_name,
                 "score": score,
                 "pid": proc.pid,
-                "message": f"Successfully launched {matched_name}",
+                "message": f"تم تشغيل {matched_name}.",
             }
         except Exception as exc:
             logger.error("Failed launching '%s': %s", target, exc)

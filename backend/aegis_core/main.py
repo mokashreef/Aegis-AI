@@ -111,25 +111,37 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         len(plugin_registry.list_tools()),
     )
 
-    # 3. Probe AI Runtime Matrix and ensure local Ollama daemon starts if installed
-    try:
-        from aegis_core.ai_runtime.ollama_provider import OllamaProvider
+    # 3. Everything slow happens in the background (v2.1.0): the core
+    # must answer health/WS/commands immediately. Ollama probing, the
+    # runtime status log, wake-word start and the whisper download
+    # never block startup.
+    async def _background_startup() -> None:
+        try:
+            from aegis_core.settings_service import apply_all_settings
 
-        ollama_p = OllamaProvider()
-        health = await ollama_p.probe_health()
-        if ollama_p.is_ollama_installed() and not health.get("server_running"):
-            logger.info("Ollama is installed on host; auto-launching daemon in background...")
-            ollama_p.ensure_server_started()
-    except Exception as ex:
-        logger.debug("Ollama background auto-start check: %s", ex)
+            await asyncio.to_thread(apply_all_settings)
+        except Exception as exc:
+            logger.debug("Applying persisted settings at startup: %s", exc)
+        try:
+            from aegis_core.ai_runtime.ollama_provider import OllamaProvider
 
-    runtime_status = await ai_router.get_system_status()
-    logger.info(
-        "AI Runtime initialized. Active: %s (Ollama Available: %s, Fallbacks Enabled: %s)",
-        runtime_status["active_provider"],
-        runtime_status["ollama"].get("server_running", False),
-        runtime_status["pollinations_fallback"]["enabled"],
-    )
+            ollama_p = OllamaProvider()
+            health = await ollama_p.probe_health(timeout_seconds=0.8)
+            if ollama_p.is_ollama_installed() and not health.get("server_running"):
+                logger.info("Ollama is installed on host; auto-launching daemon in background...")
+                ollama_p.ensure_server_started()
+        except Exception as exc:
+            logger.debug("Ollama background auto-start check: %s", exc)
+        try:
+            runtime_status = await ai_router.get_system_status()
+            logger.info(
+                "AI Runtime initialized. Active: %s (Ollama Available: %s, Fallbacks Enabled: %s)",
+                runtime_status["active_provider"],
+                runtime_status["ollama"].get("server_running", False),
+                runtime_status["pollinations_fallback"]["enabled"],
+            )
+        except Exception as exc:
+            logger.debug("AI runtime status probe: %s", exc)
 
     from aegis_core.voice.wake_word import wake_word_listener
     from aegis_core.api.websocket import broadcast_ws_event
@@ -150,20 +162,23 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     wake_word_listener.register_callback(_on_wake_word_triggered)
 
-    if settings.wake_word_enabled:
-        wake_word_listener.wake_word = settings.wake_word_model
-        wake_word_listener.confidence_threshold = settings.wake_word_threshold
-        wake_word_listener.start()
-
-    # Pre-warm Faster-Whisper in background so first user recording is instantaneous
-    async def _warmup_whisper():
+    # Speech model: download/load in a daemon thread from the start so
+    # it is ready by the first recording; health reports progress.
+    try:
         from aegis_core.voice.stt import stt_engine
-        try:
-            await asyncio.to_thread(stt_engine.load_model)
-        except Exception as exc:
-            logger.debug("Whisper background warmup notice: %s", exc)
 
-    asyncio.create_task(_warmup_whisper())
+        # Persisted user choice wins over the config default.
+        from aegis_core.memory.session_manager import session_manager
+
+        chosen = session_manager.get_preference("whisper_model_size", None)
+        if chosen and chosen != stt_engine.model_size:
+            stt_engine.set_model(chosen)
+        else:
+            stt_engine.start_background_load()
+    except Exception as exc:
+        logger.debug("Whisper background warmup notice: %s", exc)
+
+    asyncio.create_task(_background_startup())
 
     # Start background reminder scheduler worker
     async def _run_reminders_worker():

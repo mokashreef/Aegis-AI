@@ -86,7 +86,7 @@ def test_move_window_to_monitor_mocked():
                     # 4. Unknown monitor index
                     res_err = WindowManager.move_window_to_monitor(monitor_index=5, side="center", hwnd=1234)
                     assert res_err["success"] is False
-                    assert "Monitor 5 not found" in res_err["error"]
+                    assert "الشاشة 5 غير موجودة" in res_err["error"]
 
 
 def test_snap_window_with_monitor_parameter():

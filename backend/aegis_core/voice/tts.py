@@ -200,8 +200,9 @@ VOICE_CATALOG: List[Dict[str, Any]] = [
 class NeuralTTSEngine:
     """High-fidelity neural text-to-speech synthesizer."""
 
-    def __init__(self, default_voice: str = DEFAULT_VOICE):
+    def __init__(self, default_voice: str = DEFAULT_VOICE, default_rate: str = "+0%"):
         self.default_voice = default_voice
+        self.default_rate = default_rate
         self.last_error_ar: Optional[str] = None
         self.last_error_en: Optional[str] = None
         self.last_engine: Optional[str] = None
@@ -224,7 +225,7 @@ class NeuralTTSEngine:
     ) -> bytes:
         """Synthesizes text into MP3 audio bytes using neural voice models."""
         target_voice = voice_for_text(text, voice or self.default_voice)
-        target_rate = rate or "+0%"
+        target_rate = rate or self.default_rate or "+0%"
         clean_text = text.strip()
         if not clean_text:
             return b""
@@ -336,6 +337,7 @@ class NeuralTTSEngine:
                 "No speech engine available: edge-tts is not installed and no local Piper voice is installed."
             ),
             "default_voice": self.default_voice,
+            "default_rate": self.default_rate,
             "available_voices": VOICE_CATALOG,
             "backend": "edge_tts_and_piper_neural",
             "piper": piper_engine.get_status(),

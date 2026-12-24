@@ -1,0 +1,216 @@
+"""User settings: validate -> persist -> apply immediately (v2.1.0).
+
+Every accepted setting is real: it is stored in SQLite (survives
+restart, re-applied at startup by ``apply_all_settings``) and applied
+to the live component right away. Unknown keys and invalid values are
+rejected with an Arabic reason instead of being silently saved as
+fake options. The snapshot distinguishes *desired* state (what the
+user chose, persisted) from *actual* state (what is really running),
+so e.g. wake word enabled-but-microphone-denied is reported honestly.
+"""
+
+import re
+from typing import Any, Dict, List, Tuple
+
+from aegis_core.memory.session_manager import session_manager
+from aegis_core.utils.logger import logger
+
+# key -> (kind, allowed values or None)
+SETTING_SPECS: Dict[str, Tuple[str, Any]] = {
+    "theme": ("choice", ["dark", "light", "oled"]),
+    "language": ("choice", ["auto", "ar", "en"]),
+    "auto_speak": ("bool", None),
+    "tts_voice": ("str", None),
+    "tts_rate": ("rate", None),
+    "default_browser": ("choice", ["default", "chrome", "msedge", "edge", "brave", "comet", "firefox"]),
+    "global_hotkey": ("hotkey", None),
+    "start_with_windows": ("bool", None),
+    "wake_word_enabled": ("bool", None),
+    "wake_word_model": ("choice", ["hey_jarvis", "alexa"]),
+    "wake_word_threshold": ("threshold", None),
+    "whisper_model_size": ("choice", ["tiny", "base", "small"]),
+    "quick_actions": ("quick_actions", None),
+}
+
+_RATE_RE = re.compile(r"^[+-]\d{1,3}%$")
+
+
+class SettingsValidationError(ValueError):
+    """Arabic user-facing validation failure."""
+
+
+def validate_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
+    """Return cleaned updates or raise SettingsValidationError (Arabic)."""
+    if not isinstance(updates, dict) or not updates:
+        raise SettingsValidationError("ما في إعدادات لتحديثها.")
+    unknown = [k for k in updates if k not in SETTING_SPECS]
+    if unknown:
+        raise SettingsValidationError(
+            "إعدادات غير معروفة وما رح تنحفظ كخيارات وهمية: " + "، ".join(sorted(unknown))
+        )
+    cleaned: Dict[str, Any] = {}
+    for key, value in updates.items():
+        kind, allowed = SETTING_SPECS[key]
+        if kind == "bool":
+            if not isinstance(value, bool):
+                raise SettingsValidationError(f"إعداد «{key}» لازم يكون true أو false.")
+            cleaned[key] = value
+        elif kind == "choice":
+            if value not in allowed:
+                raise SettingsValidationError(
+                    f"قيمة «{key}» غير صالحة: {value}. المتاح: {', '.join(allowed)}."
+                )
+            cleaned[key] = value
+        elif kind == "str":
+            if not isinstance(value, str) or not value.strip():
+                raise SettingsValidationError(f"إعداد «{key}» لازم يكون نصاً غير فارغ.")
+            cleaned[key] = value.strip()
+        elif kind == "rate":
+            if not isinstance(value, str) or not _RATE_RE.match(value.strip()):
+                raise SettingsValidationError("سرعة النطق لازم تكون مثل +0% أو -10% أو +25%.")
+            cleaned[key] = value.strip()
+        elif kind == "threshold":
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise SettingsValidationError("حساسية كلمة التنبيه لازم تكون رقماً بين 0.1 و0.95.")
+            if not 0.1 <= number <= 0.95:
+                raise SettingsValidationError("حساسية كلمة التنبيه لازم تكون بين 0.1 و0.95.")
+            cleaned[key] = number
+        elif kind == "hotkey":
+            if not isinstance(value, str) or not value.strip():
+                raise SettingsValidationError("الاختصار العام لازم يكون نصاً مثل Alt+Space.")
+            from aegis_core.desktop.hotkey import VK_MAP
+
+            tokens = [t.strip().lower() for t in value.split("+") if t.strip()]
+            modifiers = {"alt", "menu", "ctrl", "control", "shift", "win", "super", "meta", "windows"}
+            keys = [t for t in tokens if t not in modifiers]
+            valid_key = (
+                len(keys) == 1
+                and (keys[0] in VK_MAP or (len(keys[0]) == 1 and keys[0].isalnum())
+                     or re.fullmatch(r"f([1-9]|1[0-2])", keys[0]))
+            )
+            if not valid_key or len(tokens) != len(set(tokens)):
+                raise SettingsValidationError(
+                    f"ما قدرت أفهم الاختصار «{value}». جرّب صيغة مثل Alt+Space أو Ctrl+Shift+A."
+                )
+            cleaned[key] = value.strip()
+        elif kind == "quick_actions":
+            if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+                raise SettingsValidationError("الإجراءات السريعة لازم تكون قائمة عناصر.")
+            cleaned[key] = value
+    return cleaned
+
+
+def apply_settings(prefs: Dict[str, Any], changed: List[str]) -> Dict[str, Any]:
+    """Apply changed settings to live components. Returns apply report."""
+    report: Dict[str, Any] = {"applied": [], "errors": {}}
+
+    def _ok(key: str) -> None:
+        report["applied"].append(key)
+
+    def _err(key: str, message_ar: str) -> None:
+        report["errors"][key] = message_ar
+
+    for key in changed:
+        try:
+            if key == "tts_voice":
+                from aegis_core.voice.tts import tts_engine
+
+                tts_engine.default_voice = prefs[key]
+                _ok(key)
+            elif key == "tts_rate":
+                from aegis_core.voice.tts import tts_engine
+
+                tts_engine.default_rate = prefs[key]
+                _ok(key)
+            elif key == "global_hotkey":
+                from aegis_core.desktop.hotkey import hotkey_manager
+
+                if hotkey_manager.set_hotkey(prefs[key]):
+                    _ok(key)
+                else:
+                    _err(key, "تعذر تسجيل الاختصار العام على هذا الجهاز؛ انحفظ وسيُجرَّب عند إعادة التشغيل.")
+            elif key == "start_with_windows":
+                from aegis_core.desktop.startup import WindowsStartupManager
+
+                ok = WindowsStartupManager.enable() if prefs[key] else WindowsStartupManager.disable()
+                actual = WindowsStartupManager.is_enabled()
+                if ok and actual == bool(prefs[key]):
+                    _ok(key)
+                else:
+                    _err(key, "تشغيل البدء مع ويندوز متاح على ويندوز فقط أو تعذر تعديله؛ الحالة الفعلية ظاهرة بالإعدادات.")
+            elif key in ("wake_word_model", "wake_word_threshold"):
+                from aegis_core.voice.wake_word import wake_word_listener
+
+                if key == "wake_word_model":
+                    wake_word_listener.wake_word = prefs[key]
+                    wake_word_listener.engine.active_model = prefs[key]
+                else:
+                    wake_word_listener.set_threshold(prefs[key])
+                _ok(key)
+            elif key == "wake_word_enabled":
+                from aegis_core.voice.wake_word import wake_word_listener
+
+                # Non-blocking: model download/mic open happen in background.
+                wake_word_listener.set_enabled(bool(prefs[key]))
+                _ok(key)
+            elif key == "whisper_model_size":
+                from aegis_core.voice.stt import stt_engine
+
+                stt_engine.set_model(prefs[key])
+                _ok(key)
+            else:
+                # theme/language/auto_speak/default_browser/quick_actions are
+                # consumed from persisted prefs by UI/router/tools directly.
+                _ok(key)
+        except Exception as exc:
+            logger.warning("Applying setting %s failed: %s", key, exc)
+            _err(key, f"انحفظ إعداد «{key}» بس تعذر تطبيقه فوراً؛ سيُطبق عند إعادة التشغيل.")
+    return report
+
+
+def update_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
+    """Validate, persist, apply, and return the honest snapshot."""
+    cleaned = validate_settings(updates)
+    prefs = session_manager.update_preferences(cleaned)
+    report = apply_settings(prefs, list(cleaned.keys()))
+    snapshot = settings_snapshot()
+    snapshot["apply_report"] = report
+    return snapshot
+
+
+def apply_all_settings() -> Dict[str, Any]:
+    """Re-apply persisted settings at startup (restart survival)."""
+    prefs = session_manager.get_all_preferences()
+    keys = [k for k in SETTING_SPECS if k in prefs]
+    return apply_settings(prefs, keys)
+
+
+def settings_snapshot() -> Dict[str, Any]:
+    """Persisted prefs + actual live state (never conflated)."""
+    from aegis_core.desktop.hotkey import PRESET_HOTKEYS, hotkey_manager
+    from aegis_core.desktop.startup import WindowsStartupManager
+    from aegis_core.voice.stt import stt_engine
+    from aegis_core.voice.tts import tts_engine
+    from aegis_core.voice.wake_word import wake_word_listener
+
+    prefs = session_manager.get_all_preferences()
+    wake = wake_word_listener.get_status()
+    stt = stt_engine.get_status()
+    prefs["wake_word_enabled"] = bool(prefs.get("wake_word_enabled", False))
+    prefs["wake_word_running"] = bool(wake["is_running"])
+    prefs["wake_word_state"] = wake["state"]
+    prefs["wake_word_error_ar"] = wake.get("last_error_ar")
+    prefs["wake_word_threshold"] = float(prefs.get("wake_word_threshold", wake["confidence_threshold"]))
+    prefs["start_with_windows_actual"] = WindowsStartupManager.is_enabled()
+    prefs["active_hotkey"] = hotkey_manager.current_hotkey or prefs.get("global_hotkey")
+    prefs["preset_hotkeys"] = PRESET_HOTKEYS
+    prefs["tts_voice_active"] = tts_engine.default_voice
+    prefs["tts_rate_active"] = getattr(tts_engine, "default_rate", "+0%")
+    prefs["whisper_model_size"] = prefs.get("whisper_model_size", stt["model"])
+    prefs["stt_status"] = stt["stt_status"]
+    prefs["stt_progress_percent"] = stt["progress_percent"]
+    prefs["stt_recommended_model"] = stt["recommended_model"]
+    prefs["stt_model_options"] = stt["model_options"]
+    return prefs

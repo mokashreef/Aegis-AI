@@ -20,7 +20,10 @@
         "title": "Aegis AI",
         "transparent": true,
         "visible": true,
-        "width": 780
+        "width": 780,
+        "maxWidth": 1600,
+        "maxHeight": 1200,
+        "shadow": true
       }
     ],
     "withGlobalTauri": true,
@@ -35,7 +38,7 @@
   "bundle": {
     "active": true,
     "category": "Utility",
-    "copyright": "Copyright (c) Mohammad Abu Kashreef \u2014 Apache-2.0",
+    "copyright": "Copyright (c) Mohammad Abu Kashreef — Apache-2.0",
     "externalBin": [
       "binaries/aegis-core"
     ],
@@ -73,5 +76,5 @@
   },
   "identifier": "net.codeelta6ur.aegis",
   "productName": "AegisAI",
-  "version": "2.0.0"
+  "version": "2.1.0"
 }

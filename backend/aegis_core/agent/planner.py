@@ -26,6 +26,7 @@ from typing import Any, AsyncGenerator, Callable, Dict, List, Optional
 from aegis_core.ai_runtime.base import LLMMessage
 from aegis_core.ai_runtime.router import AIRuntimeRouter, ai_router
 from aegis_core.automation.intent_router import IntentRouter
+from aegis_core.agent.replies import detect_language, localize_tool_text
 from aegis_core.config import settings
 from aegis_core.memory.session_manager import SessionManager, session_manager
 from aegis_core.plugins.registry import PluginRegistry, plugin_registry
@@ -55,6 +56,25 @@ _STATUS_LABELS = {
 def status_event(state: str) -> Dict[str, Any]:
     label_ar, label_en = _STATUS_LABELS.get(state, (state, state))
     return {"type": "status", "state": state, "label_ar": label_ar, "label_en": label_en}
+
+
+def _is_model_pull_command(text: str) -> bool:
+    """«نزّل موديل الذكاء المحلي» / 'download the local AI model'."""
+    import re
+
+    raw = " ".join(str(text or "").strip().split())
+    return bool(
+        re.match(
+            r"^(?:ممكن\s+)?(?:نزّل|نزل|حمّل|حمل|ثبّت|ثبت)(?:\s+لي)?\s+"
+            r"(?:موديل|نموذج)\s+(?:الذكاء\s+)?(?:المحلي|أولاما|ollama).*$",
+            raw, re.IGNORECASE,
+        )
+        or re.match(
+            r"^(?:please\s+)?(?:download|pull|install)\s+(?:the\s+)?"
+            r"(?:local\s+)?(?:ai\s+)?model.*$",
+            raw.lower(),
+        )
+    )
 
 
 def _confirmation_event(tool_name: str, tool_args: Dict[str, Any]) -> Dict[str, Any]:
@@ -130,7 +150,7 @@ class AgentPlanner:
         def _latency_ms() -> float:
             return round((time.perf_counter() - started) * 1000.0, 1)
 
-        def _stream_end(full_content: str) -> Dict[str, Any]:
+        def _stream_end(full_content: str, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             latency = _latency_ms()
             logger.info(
                 "agent stream_end latency_ms=%.1f first_token_ms=%s chars=%d",
@@ -138,7 +158,7 @@ class AgentPlanner:
                 f"{first_token_ms:.1f}" if first_token_ms is not None else "none",
                 len(full_content),
             )
-            return {
+            event = {
                 "type": "stream_end",
                 "full_content": full_content,
                 "latency_ms": latency,
@@ -146,10 +166,164 @@ class AgentPlanner:
                     round(first_token_ms, 1) if first_token_ms is not None else None
                 ),
             }
+            if extra:
+                event.update(extra)
+            return event
 
         # 1. Persist user prompt in conversation memory
         self.memory.add_message(session_id=session_id, role="user", content=user_prompt)
         yield status_event("thinking")
+        language = detect_language(user_prompt)
+
+        async def _finish(content: str, extra: Optional[Dict[str, Any]] = None):
+            """Yield stream events for a deterministic (non-LLM) reply."""
+            nonlocal first_token_ms
+            yield {"type": "stream_start"}
+            yield status_event("speaking")
+            first_token_ms = _latency_ms()
+            yield {"type": "token", "delta": content,
+                   "provider": "local_direct", "model": "instant_executor"}
+            self.memory.add_message(session_id=session_id, role="assistant", content=content)
+            yield _stream_end(content, extra)
+            yield status_event("idle")
+
+        # 1.5 Teachable routines + multi-step chains + local-model pull
+        # (v2.1.0). These intercept before single-intent routing so
+        # «شغّل روتين X» is never read as "launch app X" and
+        # «احذف روتين X» never reaches delete_path.
+        from aegis_core.automation.routines import (
+            execute_steps_events,
+            get_routine_store,
+            parse_chain,
+            parse_routine_command,
+            plan_event,
+            summarize_results,
+        )
+
+        routine_cmd = parse_routine_command(user_prompt)
+        chain_steps = None if routine_cmd else parse_chain(user_prompt)
+        steps_to_run = None
+        steps_title_ar = steps_title_en = ""
+        if routine_cmd and routine_cmd["action"] == "save":
+            try:
+                saved = get_routine_store().save(routine_cmd["name"], routine_cmd["commands"])
+            except ValueError as exc:
+                async for event in _finish(str(exc)):
+                    yield event
+                return
+            yield plan_event(saved["steps"], f"روتين «{saved['name']}»",
+                             f"Routine '{saved['name']}'")
+            steps_list = "\n".join(
+                f"{i + 1}. {step['command']}" for i, step in enumerate(saved["steps"])
+            )
+            content = (
+                f"تم، حفظت روتين «{saved['name']}» ({len(saved['steps'])} خطوات):\n{steps_list}\n"
+                f"شغّله بأي وقت بقولك: شغّل روتين {saved['name']}"
+                if language == "ar" else
+                f"Saved routine '{saved['name']}' ({len(saved['steps'])} steps):\n{steps_list}"
+            )
+            async for event in _finish(content, {"routine": saved}):
+                yield event
+            return
+        if routine_cmd and routine_cmd["action"] == "list":
+            routines = get_routine_store().list()
+            if routines:
+                listing = "\n".join(
+                    f"• {r['name']} ({r['step_count']} خطوات): "
+                    + " ثم ".join(step["command"] for step in r["steps"])
+                    for r in routines
+                )
+                content = f"الروتينات المحفوظة:\n{listing}" if language == "ar" else f"Saved routines:\n{listing}"
+            else:
+                content = (
+                    "ما في روتينات محفوظة بعد. علّمني واحد مثل: "
+                    "احفظ روتين صباحي: افتح كروم ثم صوّر الشاشة"
+                    if language == "ar" else
+                    "No routines saved yet. Teach me one, e.g. save routine morning: open chrome then take a screenshot"
+                )
+            async for event in _finish(content, {"routines": routines}):
+                yield event
+            return
+        if routine_cmd and routine_cmd["action"] == "delete":
+            deleted = get_routine_store().delete(routine_cmd["name"])
+            content = (
+                f"تم حذف روتين «{routine_cmd['name']}»." if deleted
+                else f"ما لقيت روتين باسم «{routine_cmd['name']}» حتى أحذفه."
+            ) if language == "ar" else (
+                f"Deleted routine '{routine_cmd['name']}'." if deleted
+                else f"No routine named '{routine_cmd['name']}' to delete."
+            )
+            async for event in _finish(content, {"deleted": deleted}):
+                yield event
+            return
+        if routine_cmd and routine_cmd["action"] == "run":
+            routine = get_routine_store().get(routine_cmd["name"])
+            if routine is None:
+                content = (
+                    f"ما عندي روتين باسم «{routine_cmd['name']}». قلي «اعرض الروتينات» لتشوف المحفوظ."
+                    if language == "ar" else
+                    f"I have no routine named '{routine_cmd['name']}'."
+                )
+                async for event in _finish(content):
+                    yield event
+                return
+            steps_to_run = routine["steps"]
+            steps_title_ar = f"تشغيل روتين «{routine['name']}»:"
+            steps_title_en = f"Running routine '{routine['name']}':"
+        elif chain_steps:
+            steps_to_run = chain_steps
+            steps_title_ar = "تنفيذ الخطوات:"
+            steps_title_en = "Running the steps:"
+
+        if steps_to_run:
+            yield status_event("executing")
+            done_event: Dict[str, Any] = {}
+            async for event in execute_steps_events(
+                self.registry, steps_to_run,
+                user_confirmed=user_confirmed, language=language,
+                title_ar=steps_title_ar, title_en=steps_title_en,
+            ):
+                if event.get("type") == "steps_done":
+                    done_event = event
+                else:
+                    yield event
+                    if on_step_event and event.get("type") in ("plan", "tool_start", "tool_result"):
+                        await on_step_event(event["type"], event)
+            if done_event.get("needs_confirmation"):
+                yield status_event("idle")
+                return
+            results = done_event.get("results", [])
+            for entry in results:
+                self.memory.log_tool_execution(
+                    session_id=session_id, tool_name=entry["tool_name"],
+                    arguments={}, result=entry["result"],
+                    status="success" if entry["success"] else "error",
+                    execution_time_ms=entry["result"].get("execution_time_ms", 0.0),
+                )
+            content = summarize_results(
+                results, len(steps_to_run), language=language,
+                title_ar=steps_title_ar, title_en=steps_title_en,
+            )
+            extra = {
+                "plan": plan_event(steps_to_run, steps_title_ar, steps_title_en)["steps"],
+                "step_results": [
+                    {k: entry[k] for k in ("index", "command", "tool_name", "success", "message", "error")}
+                    for entry in results
+                ],
+            }
+            async for event in _finish(content, extra):
+                yield event
+            return
+
+        # One-step optional local model download («نزّل موديل الذكاء المحلي»).
+        if _is_model_pull_command(user_prompt):
+            from aegis_core.ai_runtime.model_pull import start_recommended_pull
+
+            pull = await start_recommended_pull()
+            content = pull.get("message_ar") if language == "ar" else pull.get("message_en")
+            async for event in _finish(content or "", {"model_pull": pull}):
+                yield event
+            return
 
         # 2. Check for immediate direct automation intent (fast-path)
         immediate_tool = self._extract_tool_call(user_prompt)
@@ -168,11 +342,19 @@ class AgentPlanner:
             if on_step_event:
                 await on_step_event("tool_start", {"tool_name": tool_name, "arguments": tool_args})
 
-            tool_res = await self.registry.execute_tool(
-                tool_name=tool_name,
-                arguments=tool_args,
-                user_confirmed=user_confirmed,
-            )
+            try:
+                tool_res = await self.registry.execute_tool(
+                    tool_name=tool_name,
+                    arguments=tool_args,
+                    user_confirmed=user_confirmed,
+                    language=language,
+                )
+            except TypeError:
+                tool_res = await self.registry.execute_tool(
+                    tool_name=tool_name,
+                    arguments=tool_args,
+                    user_confirmed=user_confirmed,
+                )
 
             # Registry-level gate (e.g. risk known only to the registry):
             # surface it as confirmation_required, do not fake a result.
@@ -199,9 +381,14 @@ class AgentPlanner:
 
             # Direct deterministic fast-path: stream the grounded tool message
             # directly (sub-second, no small-model hallucination over raw JSON).
-            final_content = tool_res.message or (
-                f"تم تنفيذ الإجراء '{tool_name}' بنجاح." if tool_res.success
-                else f"تعذر إكمال العملية: {tool_res.error or 'خطأ غير متوقع'}"
+            raw_final = tool_res.message if tool_res.success else (tool_res.error or tool_res.message)
+            final_content = localize_tool_text(
+                raw_final, language=language, tool_name=tool_name, success=tool_res.success
+            ) or (
+                "تم تنفيذ طلبك." if tool_res.success and language == "ar"
+                else "Done." if tool_res.success
+                else "ما قدرت أنفّذ الطلب على هذا الجهاز." if language == "ar"
+                else "I could not complete that on this device."
             )
 
             yield {"type": "stream_start"}

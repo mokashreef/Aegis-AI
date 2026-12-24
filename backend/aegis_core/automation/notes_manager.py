@@ -24,7 +24,7 @@ class NotesManager:
         """Appends a timestamped note entry to today's daily log (YYYY-MM-DD.md)."""
         clean = text.strip()
         if not clean:
-            return {"success": False, "error": "Note text cannot be empty."}
+            return {"success": False, "error": "الملاحظة فاضية، اكتب نصها أولاً."}
 
         now = datetime.now()
         date_str = now.strftime("%Y-%m-%d")
@@ -47,7 +47,7 @@ class NotesManager:
             "date": date_str,
             "time": time_str,
             "text": clean,
-            "message": f"Saved note to {date_str}.md",
+            "message": "تم حفظ الملاحظة.",
         }
 
     @classmethod
@@ -63,7 +63,7 @@ class NotesManager:
                 "date": date_str,
                 "content": "",
                 "entries_count": 0,
-                "message": f"No notes recorded yet for today ({date_str}).",
+                "message": "ما في ملاحظات مسجلة اليوم بعد.",
             }
 
         content = note_file.read_text(encoding="utf-8")
@@ -73,7 +73,7 @@ class NotesManager:
             "date": date_str,
             "content": content,
             "entries_count": len(lines),
-            "message": f"Retrieved {len(lines)} entries from today's notes.",
+            "message": f"ملاحظات اليوم ({len(lines)}):\n" + "\n".join(lines[:10]),
         }
 
     @classmethod
@@ -81,7 +81,7 @@ class NotesManager:
         """Searches all daily markdown notes for the query keyword."""
         q = query.lower().strip()
         if not q:
-            return {"success": False, "error": "Query cannot be empty.", "matches": []}
+            return {"success": False, "error": "اكتب كلمة البحث أولاً.", "matches": []}
 
         notes_dir = cls._get_notes_dir()
         matches: List[Dict[str, Any]] = []
@@ -105,7 +105,7 @@ class NotesManager:
             "query": query,
             "matches_count": len(matches),
             "matches": matches,
-            "message": f"Found {len(matches)} match(es) for '{query}'.",
+            "message": (f"لقيت {len(matches)} نتيجة عن «{query}»:\n" + "\n".join(m["snippet"] for m in matches[:5])) if matches else f"ما لقيت ملاحظات عن «{query}».",
         }
 
 

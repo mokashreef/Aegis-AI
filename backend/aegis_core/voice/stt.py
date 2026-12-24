@@ -33,6 +33,23 @@ WHISPER_MODEL_SIZES_MB: Dict[str, int] = {
     "large-v3": 3100,
 }
 DEFAULT_WHISPER_MODEL = "tiny"
+# Recommended for Arabic: "base" (~145MB) is noticeably more accurate
+# for Arabic speech than "tiny" (~75MB) while still fast on CPU.
+# Set AEGIS_WHISPER_MODEL_SIZE=base to use it; tiny stays the default
+# so first-run download stays small.
+RECOMMENDED_WHISPER_MODEL = "base"
+WHISPER_MODEL_OPTIONS = [
+    {"id": "tiny", "download_mb_approx": 75, "arabic_quality": "basic",
+     "note_ar": "الأصغر والأسرع؛ دقة عربية أساسية.",
+     "note_en": "Smallest and fastest; basic Arabic accuracy."},
+    {"id": "base", "download_mb_approx": 145, "arabic_quality": "better",
+     "recommended_for_arabic": True,
+     "note_ar": "الموصى به للعربي: دقة أفضل بوضوح من tiny وحجم صغير.",
+     "note_en": "Recommended for Arabic: clearly better accuracy than tiny, still small."},
+    {"id": "small", "download_mb_approx": 466, "arabic_quality": "best_small",
+     "note_ar": "دقة عربية أعلى، تنزيل أكبر وأبطأ على المعالج.",
+     "note_en": "Higher Arabic accuracy, larger download, slower on CPU."},
+]
 
 
 class STTUnavailableError(RuntimeError):
@@ -64,10 +81,12 @@ class FasterWhisperEngine:
         self.model_size = requested
         self._model = None
         self._is_loading = False
-        self._state = "not_loaded"  # not_loaded | loading | ready | error
+        self._state = "not_loaded"  # not_loaded | downloading | loading | ready | error
+        self._background_thread: Optional[threading.Thread] = None
+        self._generation = 0
         self._last_error_ar: Optional[str] = None
         self._last_error_en: Optional[str] = None
-        self._load_lock = threading.Lock()
+        self._load_lock = threading.RLock()  # set_model may reload inside load
 
     # -- introspection -----------------------------------------------------
     @property
@@ -92,10 +111,14 @@ class FasterWhisperEngine:
                 "محرك التعرف على الصوت (faster-whisper) غير متوفر في هذه النسخة.",
                 "Speech recognition engine (faster-whisper) is not available in this build.",
             )
-        if self._state == "loading":
+        if self._state in ("loading", "downloading"):
+            progress = self.download_progress_percent()
+            progress_ar = f" ({progress:g}%)" if progress is not None else ""
+            progress_en = f" ({progress:g}%)" if progress is not None else ""
+            verb_ar = "تنزيل" if self._state == "downloading" else "تجهيز"
             return (
-                f"جارٍ تجهيز موديل التعرف على الصوت «{self.model_size}» (قد يُنزَّل أول مرة ~{WHISPER_MODEL_SIZES_MB.get(self.model_size, 75)}MB).",
-                f"Preparing the '{self.model_size}' speech model (first run downloads ~{WHISPER_MODEL_SIZES_MB.get(self.model_size, 75)}MB).",
+                f"جارٍ {verb_ar} موديل التعرف على الصوت «{self.model_size}»{progress_ar}. جرّب التسجيل بعد شوي.",
+                f"Preparing the '{self.model_size}' speech model{progress_en}. Try recording again shortly.",
             )
         if self._state == "error" and self._last_error_ar:
             return self._last_error_ar, self._last_error_en
@@ -106,8 +129,96 @@ class FasterWhisperEngine:
             )
         return None, None
 
+    @property
+    def stt_status(self) -> str:
+        """downloading | loading | ready | error | not_started (v2.1.0)."""
+        if self._model is not None:
+            return "ready"
+        if self._state in ("downloading", "loading", "error"):
+            return self._state
+        return "not_started"
+
+    def download_progress_percent(self) -> Optional[float]:
+        """Estimated download progress from bytes on disk vs expected size.
+
+        faster-whisper/HF gives no progress callback here, so this is an
+        honest estimate: bytes already in the model cache directory
+        divided by the approximate model size, capped at 99 until ready.
+        """
+        if self._model is not None:
+            return 100.0
+        expected_mb = WHISPER_MODEL_SIZES_MB.get(self.model_size)
+        if not expected_mb:
+            return None
+        if self._state == "error":
+            return None
+        if self._state not in ("downloading", "loading"):
+            return 100.0 if self.model_downloaded() else 0.0
+        total_bytes = 0
+        try:
+            pattern = f"models--Systran--faster-whisper-{self.model_size}"
+            for path in self.models_dir.glob(f"{pattern}/**/*"):
+                if path.is_file():
+                    try:
+                        total_bytes += path.stat().st_size
+                    except OSError:
+                        pass
+        except Exception:
+            pass
+        percent = (total_bytes / (expected_mb * 1024 * 1024)) * 100.0
+        return round(max(0.0, min(99.0, percent)), 1)
+
+    def set_model(self, model_size: str) -> Dict[str, Any]:
+        """Switch whisper model (settings choice), loading in background.
+
+        Returns immediately; the new model downloads/loads without
+        blocking health or commands. A load already in flight for the
+        old model is discarded via the generation counter.
+        """
+        requested = (model_size or "").strip()
+        if requested not in WHISPER_MODEL_SIZES_MB:
+            raise ValueError(
+                f"موديل تعرف صوت غير معروف: {requested}. المتاح: tiny / base / small."
+            )
+        if requested == self.model_size and self._state != "error":
+            if self._model is None:
+                self.start_background_load()
+            return self.get_status()
+        self._generation += 1
+        self.model_size = requested
+        self._model = None
+        self._state = "not_loaded"
+        self._last_error_ar = self._last_error_en = None
+        self._background_thread = None
+        return self.start_background_load()
+
+    def start_background_load(self) -> Dict[str, Any]:
+        """Start download/load in a daemon thread; never blocks the caller.
+
+        Idempotent: a second call while downloading/loading/ready is a
+        no-op returning current status. Health/WS/commands stay instant
+        while the model prepares; poll get_status()/health for progress.
+        """
+        if self._model is not None or self._is_loading:
+            return self.get_status()
+        if self._background_thread is not None and self._background_thread.is_alive():
+            return self.get_status()
+
+        def _run() -> None:
+            try:
+                self.load_model()
+            except Exception as exc:  # state/error already recorded
+                logger.debug("Background STT load finished with error: %s", exc)
+
+        self._background_thread = threading.Thread(
+            target=_run, name="aegis-stt-load", daemon=True
+        )
+        self._background_thread.start()
+        return self.get_status()
+
     def get_status(self) -> Dict[str, Any]:
         reason_ar, reason_en = self._reason()
+        progress = self.download_progress_percent()
         return {
             "available": stt_package_available(),
             "engine": "faster-whisper",
@@ -118,6 +229,19 @@ class FasterWhisperEngine:
             "loaded": self.is_loaded(),
             "loading": self._is_loading,
             "state": self._state,
+            "stt_status": self.stt_status,
+            "progress_percent": progress,
+            "download_progress_percent": progress,
+            "recommended_model": RECOMMENDED_WHISPER_MODEL,
+            "recommended_model_note_ar": (
+                "للعربي الأفضل موديل base (~145MB) بدل tiny؛ "
+                "فعّله بـ AEGIS_WHISPER_MODEL_SIZE=base."
+            ),
+            "recommended_model_note_en": (
+                "For Arabic, the base model (~145MB) beats tiny; "
+                "enable with AEGIS_WHISPER_MODEL_SIZE=base."
+            ),
+            "model_options": WHISPER_MODEL_OPTIONS,
             "device": "cpu",
             "compute_type": "int8",
             "reason": reason_ar,
@@ -143,8 +267,10 @@ class FasterWhisperEngine:
                 self._last_error_en = "Speech recognition engine (faster-whisper) is not available in this build."
                 raise STTUnavailableError(self._last_error_ar, self._last_error_en)
 
+            generation = self._generation
+            loading_model = self.model_size
             self._is_loading = True
-            self._state = "loading"
+            self._state = "loading" if self.model_downloaded() else "downloading"
             try:
                 from faster_whisper import WhisperModel
 
@@ -156,13 +282,20 @@ class FasterWhisperEngine:
                         WHISPER_MODEL_SIZES_MB.get(self.model_size, 75),
                     )
                 logger.info("Loading Faster-Whisper model '%s' (CPU / INT8)...", self.model_size)
-                self._model = WhisperModel(
-                    self.model_size,
+                loaded_model = WhisperModel(
+                    loading_model,
                     device="cpu",
                     compute_type="int8",
                     download_root=str(self.models_dir),
                     cpu_threads=max(4, min(8, os.cpu_count() or 4)),
                 )
+                if generation != self._generation:
+                    # Model was switched mid-load; discard and load the new one.
+                    logger.info("Discarding stale whisper load for '%s'.", loading_model)
+                    self._is_loading = False
+                    self.load_model()
+                    return
+                self._model = loaded_model
                 self._state = "ready"
                 self._last_error_ar = self._last_error_en = None
                 logger.info("Faster-Whisper model '%s' loaded successfully.", self.model_size)
@@ -196,6 +329,20 @@ class FasterWhisperEngine:
                 f"Audio file not found: {audio_path}",
             )
         if self._model is None:
+            if not stt_package_available():
+                self.load_model()  # raises the honest Arabic reason
+            if self._is_loading or not self.model_downloaded():
+                # Never hang a recording on a first-run download: kick the
+                # background load and say so plainly, with progress.
+                self.start_background_load()
+                progress = self.download_progress_percent()
+                progress_ar = f" (وصل {progress:g}%)" if progress else ""
+                raise STTUnavailableError(
+                    f"موديل التعرف على الصوت عم يتجهز بالخلفية{progress_ar}. "
+                    "استنى شوي وجرّب التسجيل مرة ثانية؛ الكتابة شغالة عادي.",
+                    "The speech model is still preparing in the background. "
+                    "Wait a moment and record again; typing works as usual.",
+                )
             self.load_model()
         if self._model is None:  # pragma: no cover - load_model raises instead
             raise STTUnavailableError(

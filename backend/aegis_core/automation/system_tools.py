@@ -255,7 +255,7 @@ class ListProcessesTool(BaseTool):
     async def execute(self, filter_name: str = "", limit: int = 25, **kwargs: Any) -> ToolResult:
         fname = filter_name if filter_name else None
         procs = ProcessManager.list_processes(filter_name=fname, limit=limit)
-        return ToolResult(success=True, data={"processes": procs, "count": len(procs)})
+        return ToolResult(success=True, data={"processes": procs, "count": len(procs)}, message=f"في {len(procs)} عملية شغالة حالياً.")
 
 
 class GetClipboardTool(BaseTool):
@@ -309,7 +309,7 @@ class ListWindowsTool(BaseTool):
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         wins = WindowManager.list_windows()
-        return ToolResult(success=True, data={"windows": wins, "count": len(wins)})
+        return ToolResult(success=True, data={"windows": wins, "count": len(wins)}, message=("النوافذ المفتوحة: " + "، ".join(str(w.get("title") or "") for w in wins[:8] if w.get("title"))) if wins else "ما في نوافذ مفتوحة حالياً.")
 
 
 class FocusWindowTool(BaseTool):
@@ -649,8 +649,11 @@ class ScreenCaptureTool(BaseTool):
                     "width": res.get("width"),
                     "height": res.get("height"),
                     "base64_preview": res.get("base64", "")[:60] + "...",
+                    "thumbnail_base64": res.get("thumbnail_base64"),
+                    "message_ar": res.get("message_ar"),
+                    "message_en": res.get("message_en"),
                 },
-                message=res.get("message", "Screen captured successfully."),
+                message=res.get("message") or "تم، صوّرت الشاشة.",
             )
         return ToolResult(success=False, error="ما قدرت آخد لقطة شاشة على هذا الجهاز.", data=res)
 
@@ -692,6 +695,9 @@ class AnalyzeScreenTool(BaseTool):
                     "latency_ms": res.get("latency_ms"),
                     "ocr_text": res.get("ocr_text"),
                     "lines": res.get("lines"),
+                    "summary": res.get("summary"),
+                    "app_name": res.get("app_name"),
+                    "thumbnail_base64": res.get("thumbnail_base64"),
                     "grounded_in": "ocr+active_window",
                 },
                 message=res.get("description", ""),
@@ -740,13 +746,10 @@ class ExtractScreenTextTool(BaseTool):
                 ClipboardManager.set_text(text)
 
             preview = text[:200] + "..." if len(text) > 200 else text
-            message = (
-                f"تم استخراج {len(lines)} سطراً ({len(text)} حرفاً) بنجاح عبر محرك Windows OCR."
-                if (lang and lang.startswith("ar")) or any("\u0600" <= ch <= "\u06ff" for ch in text)
-                else f"Successfully extracted {len(lines)} lines ({len(text)} characters) via native Windows OCR."
-            )
+            # Natural reply with the actual text; counts/engine are data.
+            message = "النص اللي على الشاشة:\n" + preview if preview else "ما في نص مقروء على الشاشة."
             if copy_to_clipboard:
-                message += " (تم نسخ النص إلى الحافظة)" if "تم" in message else " (Copied to clipboard)"
+                message += "\n(نسخته إلى الحافظة كمان)"
             if res.get("language_warning"):
                 message += "\n\nتنبيه: " + res["language_warning"]
 
@@ -868,9 +871,9 @@ class QueryDocumentTool(BaseTool):
                     "chunks_retrieved": res.get("chunks_retrieved"),
                     "sources": res.get("sources"),
                 },
-                message=res.get("answer", "Query answered successfully."),
+                message=res.get("answer") or "تمت الإجابة من مستنداتك.",
             )
-        return ToolResult(success=False, error=res.get("error", "Document query failed."), data=res)
+        return ToolResult(success=False, error=res.get("error") or "ما قدرت أبحث في مستنداتك الآن.", data=res)
 
 
 class SetTimerTool(BaseTool):

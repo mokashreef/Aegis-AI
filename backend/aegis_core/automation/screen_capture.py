@@ -42,6 +42,24 @@ def _ensure_interactive_desktop() -> bool:
         return False
 
 
+def make_thumbnail_base64(image_bytes: bytes, max_width: int = 480) -> Optional[str]:
+    """Small JPEG data-URI thumbnail for the UI (never the full frame)."""
+    try:
+        from PIL import Image
+
+        img = Image.open(io.BytesIO(image_bytes))
+        img = img.convert("RGB")
+        if img.width > max_width:
+            ratio = max_width / img.width
+            img = img.resize((max_width, max(1, int(img.height * ratio))), Image.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=70, optimize=True)
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("utf-8")
+    except Exception as exc:
+        logger.debug("Thumbnail generation skipped: %s", exc)
+        return None
+
+
 class ScreenCaptureEngine:
     """Captures desktop screenshots and encodes them for multimodal context in-process."""
 
@@ -100,7 +118,12 @@ class ScreenCaptureEngine:
                 "latency_ms": elapsed_ms,
                 "method": "in_process_gdi",
                 "base64": f"data:{mime};base64,{b64}",
-                "message": f"Screenshot captured in {elapsed_ms}ms ({img.width}x{img.height})",
+                "thumbnail_base64": make_thumbnail_base64(raw_bytes),
+                # User-facing text is natural Arabic; latency/resolution
+                # stay in the metadata fields above, never in the reply.
+                "message": "تم، صوّرت الشاشة.",
+                "message_ar": "تم، صوّرت الشاشة.",
+                "message_en": "Done, I captured the screen.",
             }
         except Exception as exc:
             logger.debug("In-process screen capture failed, falling back to PowerShell: %s", exc)
@@ -148,7 +171,10 @@ try {{
                         "latency_ms": elapsed_ms,
                         "method": "powershell_subprocess",
                         "base64": f"data:image/png;base64,{b64}",
-                        "message": f"Screenshot captured in {elapsed_ms}ms (PowerShell fallback)",
+                        "thumbnail_base64": make_thumbnail_base64(data),
+                        "message": "تم، صوّرت الشاشة.",
+                        "message_ar": "تم، صوّرت الشاشة.",
+                        "message_en": "Done, I captured the screen.",
                     }
             except Exception as exc:
                 logger.debug("PowerShell screenshot fallback failed: %s", exc)

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Sparkles,
   X,
@@ -10,17 +10,24 @@ import {
   XCircle,
   AlertTriangle,
   Loader2,
-  Keyboard,
   Lightbulb,
+  Download,
+  RotateCcw,
 } from "lucide-react";
 import { Lang, STRINGS } from "../i18n";
-import { OnboardingStatus } from "../types";
-import { fetchOnboardingStatus } from "../services/api";
+import { OnboardingStatus, SttStatus } from "../types";
+import { fetchHealth, fetchOnboardingStatus } from "../services/api";
+import { ShortcutsCard } from "./ShortcutsCard";
 
 interface Props {
   lang: Lang;
   onClose: () => void;
 }
+
+/** Calm polling budget before we honestly say the core is not answering. */
+const POLL_INTERVAL_MS = 2000;
+const LONG_WAIT_MS = 90_000;
+const SLOW_HINT_MS = 20_000;
 
 function StatusRow({
   icon,
@@ -36,7 +43,7 @@ function StatusRow({
   value: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-2 border-b border-slate-800/70 last:border-0">
+    <div className="flex items-center justify-between gap-3 py-2.5 border-b border-slate-800/70 last:border-0">
       <span className="flex items-center gap-2 text-[13px] text-slate-300 min-w-0">
         <span className="text-sky-400 shrink-0">{icon}</span>
         <span className="truncate">{label}</span>
@@ -59,43 +66,152 @@ function StatusRow({
   );
 }
 
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
+}
+
+/** Non-blocking voice-model download progress, exactly as the core reports it. */
+export const SttDownloadProgress: React.FC<{ lang: Lang; stt: SttStatus }> = ({
+  lang,
+  stt,
+}) => {
+  const t = STRINGS[lang];
+  const bytes =
+    stt.downloadedBytes && stt.totalBytes
+      ? `${formatBytes(stt.downloadedBytes)} / ${formatBytes(stt.totalBytes)}`
+      : "";
+  return (
+    <div className="rounded-2xl bg-sky-950/50 border border-sky-500/30 px-3.5 py-3">
+      <div className="flex items-center gap-2 text-[13px] text-sky-100">
+        <Download className="w-4 h-4 text-sky-400 shrink-0 animate-pulse" />
+        <span className="flex-1">
+          {stt.percent !== undefined ? t.sttDownloading : t.sttPreparing}
+          {stt.model ? (
+            <span dir="ltr" className="text-sky-300/80 font-mono text-[11px]">
+              {" "}
+              · {stt.model}
+            </span>
+          ) : null}
+        </span>
+        {stt.percent !== undefined && (
+          <span dir="ltr" className="font-mono text-xs font-bold text-sky-300 shrink-0">
+            {Math.round(stt.percent)}%
+          </span>
+        )}
+      </div>
+      <div
+        className="mt-2 h-2 rounded-full bg-slate-950/70 overflow-hidden"
+        role="progressbar"
+        aria-valuenow={stt.percent !== undefined ? Math.round(stt.percent) : undefined}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        {stt.percent !== undefined ? (
+          <div
+            className="h-full rounded-full bg-gradient-to-l from-sky-400 to-emerald-400 transition-all duration-500"
+            style={{ width: `${Math.max(2, stt.percent)}%` }}
+          />
+        ) : (
+          <div className="h-full w-full aegis-shimmer" />
+        )}
+      </div>
+      <p className="mt-1.5 text-[11px] leading-relaxed text-sky-200/70">
+        {t.sttDownloadingHint}
+        {bytes ? (
+          <span dir="ltr" className="font-mono">
+            {" "}
+            ({bytes})
+          </span>
+        ) : null}
+      </p>
+    </div>
+  );
+};
+
 /**
- * First-run welcome card. Everything shown comes from
- * GET /api/onboarding/status — if the core cannot answer, the card says so
- * instead of pretending everything is ready.
+ * First-run welcome card.
+ *
+ * The frozen core can take a long while to boot (and may download the
+ * voice model on first run), so while it is still coming up this card
+ * polls quietly with a calm "preparing" state — no scary warning. Only
+ * after a genuinely long wait (90s with no answer at all) does it say
+ * so, with a retry button. Closing is always possible; preparation
+ * continues in the background.
  */
 export const OnboardingCard: React.FC<Props> = ({ lang, onClose }) => {
   const t = STRINGS[lang];
   const [status, setStatus] = useState<OnboardingStatus | null>(null);
+  const [sttStatus, setSttStatus] = useState<SttStatus | undefined>(undefined);
   const [failed, setFailed] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [runId, setRunId] = useState(0);
+  const startedAtRef = useRef(Date.now());
+
+  const retry = useCallback(() => {
+    setFailed(false);
+    setSlow(false);
+    setStatus(null);
+    startedAtRef.current = Date.now();
+    setRunId((v) => v + 1);
+  }, []);
 
   useEffect(() => {
-    // The core can take a while to boot on first run; retry for ~15s
-    // before honestly reporting that the status could not be fetched.
     let alive = true;
     let timer: number | undefined;
-    let attempts = 0;
-    const attempt = () => {
-      attempts += 1;
-      fetchOnboardingStatus()
-        .then((s) => alive && setStatus(s))
-        .catch(() => {
-          if (!alive) return;
-          if (attempts >= 6) setFailed(true);
-          else timer = window.setTimeout(attempt, 2500);
-        });
+    startedAtRef.current = Date.now();
+
+    const poll = async () => {
+      if (!alive) return;
+      const elapsed = Date.now() - startedAtRef.current;
+      if (elapsed > SLOW_HINT_MS) setSlow(true);
+
+      // Health first: it answers earliest and carries stt_status progress.
+      let healthStt: SttStatus | undefined;
+      try {
+        const health = await fetchHealth();
+        if (!alive) return;
+        healthStt = health.stt_status;
+        if (healthStt) setSttStatus(healthStt);
+      } catch {
+        /* core still booting — stay calm and keep polling */
+      }
+
+      try {
+        const s = await fetchOnboardingStatus();
+        if (!alive) return;
+        setStatus(s);
+        if (!healthStt && s.stt_status) setSttStatus(s.stt_status);
+        // Keep refreshing only while the voice model is still downloading,
+        // so the progress bar is live without blocking anything.
+        const downloading = (s.stt_status?.downloading ?? false) || !s.stt_available;
+        if (downloading && elapsed < LONG_WAIT_MS * 4) {
+          timer = window.setTimeout(poll, 3000);
+        }
+        return;
+      } catch {
+        if (!alive) return;
+        if (elapsed >= LONG_WAIT_MS) {
+          setFailed(true);
+          return;
+        }
+        timer = window.setTimeout(poll, POLL_INTERVAL_MS);
+      }
     };
-    attempt();
+
+    poll();
     return () => {
       alive = false;
       if (timer) window.clearTimeout(timer);
     };
-  }, []);
+  }, [runId]);
 
   const hints = status ? (lang === "ar" ? status.hints_ar : status.hints_en) : [];
   const ollamaNoModels = Boolean(
     status && status.ollama_available && status.ollama_models.length === 0
   );
+  const sttDownloading = Boolean(sttStatus?.downloading);
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
@@ -121,19 +237,38 @@ export const OnboardingCard: React.FC<Props> = ({ lang, onClose }) => {
           </button>
         </div>
 
-        <div className="mt-4">
+        <div className="mt-4 space-y-3">
           {!status && !failed && (
-            <div className="flex items-center gap-2 text-sm text-slate-300 py-3">
-              <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
-              {t.onboardingLoading}
+            <div className="rounded-2xl bg-slate-900/60 border border-slate-800 px-4 py-4">
+              <div className="flex items-center gap-2.5 text-sm text-slate-100">
+                <Loader2 className="w-4 h-4 animate-spin text-sky-400 shrink-0" />
+                {t.onboardingLoading}
+              </div>
+              <p className="mt-1.5 text-[12px] leading-relaxed text-slate-400">
+                {slow ? t.onboardingPreparingLong : t.onboardingPreparingHint}
+              </p>
+              <div className="mt-3 h-1.5 rounded-full aegis-shimmer" aria-hidden="true" />
             </div>
           )}
-          {failed && (
-            <div className="flex items-start gap-2 text-[13px] leading-relaxed text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-2xl px-3.5 py-3">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{t.onboardingUnavailable}</span>
+
+          {failed && !status && (
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-3">
+              <div className="flex items-start gap-2 text-[13px] leading-relaxed text-amber-200">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{t.onboardingUnavailable}</span>
+              </div>
+              <button
+                onClick={retry}
+                className="mt-2.5 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-100 text-xs font-semibold transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {t.onboardingRetry}
+              </button>
             </div>
           )}
+
+          {sttDownloading && sttStatus && <SttDownloadProgress lang={lang} stt={sttStatus} />}
+
           {status && (
             <div>
               <StatusRow
@@ -159,7 +294,14 @@ export const OnboardingCard: React.FC<Props> = ({ lang, onClose }) => {
                 icon={<Mic className="w-4 h-4" />}
                 label={t.stt}
                 ok={status.stt_available}
-                value={status.stt_available ? t.available : t.unavailable}
+                warn={!status.stt_available && sttDownloading}
+                value={
+                  status.stt_available
+                    ? t.available
+                    : sttDownloading
+                      ? t.sttPreparing
+                      : t.unavailable
+                }
               />
               <StatusRow
                 icon={<Volume2 className="w-4 h-4" />}
@@ -191,12 +333,8 @@ export const OnboardingCard: React.FC<Props> = ({ lang, onClose }) => {
           </div>
         )}
 
-        <div className="mt-4 flex items-start gap-2 text-[12px] leading-relaxed text-slate-400 bg-slate-900/60 border border-slate-800 rounded-2xl px-3.5 py-2.5">
-          <Keyboard className="w-4 h-4 shrink-0 mt-0.5 text-slate-500" />
-          <span>
-            <span className="font-semibold text-slate-300">{t.shortcutsTitle}: </span>
-            {t.shortcutsBody}
-          </span>
+        <div className="mt-4">
+          <ShortcutsCard lang={lang} />
         </div>
 
         <button

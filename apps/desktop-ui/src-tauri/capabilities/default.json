@@ -1,1 +1,27 @@
-{"$schema":"../gen/schemas/desktop-schema.json","description":"Least-privilege capability for the Aegis HUD window. The shell owns tray, global shortcut and core supervision in Rust; the webview only needs to hide/show/focus/drag its own window.","identifier":"default","permissions":["core:window:allow-hide","core:window:allow-show","core:window:allow-set-focus","core:window:allow-start-dragging","core:window:allow-is-visible"],"windows":["main"]}
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "description": "Least-privilege capability for the Aegis HUD window. The shell owns tray, global shortcut and core supervision in Rust; the webview may hide/show/focus, drag, resize (edges/corners), minimize, maximize/restore, close, and persist its own position/size for the frameless transparent window.",
+  "identifier": "default",
+  "permissions": [
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-set-focus",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "core:window:allow-is-visible",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-close",
+    "core:window:allow-set-size",
+    "core:window:allow-set-position",
+    "core:window:allow-outer-size",
+    "core:window:allow-outer-position",
+    "core:window:allow-scale-factor",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ],
+  "windows": [
+    "main"
+  ]
+}

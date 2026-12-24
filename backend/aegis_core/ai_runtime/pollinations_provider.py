@@ -11,6 +11,26 @@ from aegis_core.config import settings
 from aegis_core.utils.logger import logger
 
 
+def _fallback_system_instruction(messages: List[LLMMessage]) -> str:
+    """Language-matched style instruction for the free fallback.
+
+    The free model tends to answer Arabic with raw markdown symbols,
+    provider talk and long preambles; pin it to short natural Arabic.
+    """
+    last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
+    if any("\u0600" <= ch <= "\u06ff" for ch in last_user):
+        return (
+            "أجب بالعربية الطبيعية المختصرة، بجمل واضحة مباشرة. "
+            "لا تستخدم رموز ماركداون خاماً (لا نجوم ولا جداول ولا عناوين) إلا إذا طلب المستخدم تنسيقاً. "
+            "لا تذكر اسم المزود ولا حدود الاستخدام ولا تعتذر بإطالة. ابدأ بالإجابة نفسها."
+        )
+    return (
+        "Answer in short, natural English. No raw markdown symbols "
+        "(no asterisks, tables or headings) unless asked. Never mention "
+        "the provider or rate limits. Start with the answer itself."
+    )
+
+
 class PollinationsProvider(LLMProvider):
     """Anonymous zero-key fallback provider using public endpoints."""
 
@@ -20,7 +40,7 @@ class PollinationsProvider(LLMProvider):
     async def is_available(self) -> bool:
         """Probes the public endpoint."""
         try:
-            async with httpx.AsyncClient(timeout=2.0) as client:
+            async with httpx.AsyncClient(timeout=1.0) as client:
                 res = await client.get(f"{self.BASE_URL}/models")
                 return res.status_code == 200
         except Exception:
@@ -48,14 +68,23 @@ class PollinationsProvider(LLMProvider):
     ) -> AsyncGenerator[LLMChunk, None]:
         """Streams generation from the free endpoint."""
         target_model = model or "openai"
+        instruction = _fallback_system_instruction(messages)
+        effective = list(messages)
+        if effective and effective[0].role == "system":
+            effective[0] = LLMMessage(
+                role="system", content=f"{effective[0].content}\n\n{instruction}"
+            )
+        else:
+            effective.insert(0, LLMMessage(role="system", content=instruction))
         payload = {
-            "messages": [m.to_dict() for m in messages],
+            "messages": [m.to_dict() for m in effective],
             "model": target_model,
             "stream": True,
-            "temperature": temperature,
+            "temperature": min(temperature, 0.6),
         }
 
-        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+        timeout = httpx.Timeout(connect=5.0, read=60.0, write=10.0, pool=5.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
             try:
                 async with client.stream(
                     "POST",
@@ -72,9 +101,9 @@ class PollinationsProvider(LLMProvider):
 
                             OllamaProvider().ensure_server_started()
                             res_text = (
-                                "⚠️ خادم الذكاء السحابي المجاني يواجه ضغطاً مؤقتاً (حد 45 ثانية).\n"
-                                "تم تشغيل محرك الذكاء المحلي (Ollama) تلقائياً على جهازك "
-                                "لتوفير ردود فورية ومجانية بالكامل وبلا أي قيود أو انتظار."
+                                "المزود المجاني مضغوط حالياً ووصل لحدّه المؤقت. "
+                                "استنى شوي وجرّب مرة ثانية، أو نزّل موديل Ollama المحلي "
+                                "بخطوة واحدة لردود فورية بلا حدود."
                             )
                         yield LLMChunk(
                             delta=res_text,
@@ -103,9 +132,9 @@ class PollinationsProvider(LLMProvider):
                                             OllamaProvider().ensure_server_started()
                                             yield LLMChunk(
                                                 delta=(
-                                                    "⚠️ تم الوصول للحد المؤقت للمزود السحابي المجاني (حد 45 ثانية).\n"
-                                                    "تم تشغيل محرك الذكاء المحلي (Ollama) تلقائياً على جهازك "
-                                                    "لتوفير ردود فورية ومجانية بالكامل وبلا أي قيود أو انتظار."
+                                                    "المزود المجاني مضغوط حالياً ووصل لحدّه المؤقت. "
+                                                    "استنى شوي وجرّب مرة ثانية، أو نزّل موديل Ollama المحلي "
+                                                    "بخطوة واحدة لردود فورية بلا حدود."
                                                 ),
                                                 finish_reason="stop",
                                                 provider=self.name,

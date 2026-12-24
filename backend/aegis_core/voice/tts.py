@@ -4,6 +4,7 @@ Provides natural neural voice generation with zero paid subscriptions or API key
 using Microsoft Edge Neural speech synthesis with local SAPI offline fallback.
 """
 
+import importlib.util
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from aegis_core.utils.logger import logger
@@ -14,6 +15,23 @@ from aegis_core.voice.piper_engine import (
 
 DEFAULT_VOICE = "ar-JO-TaimNeural"
 DEFAULT_ENGLISH_VOICE = "en-US-AriaNeural"
+
+
+class TTSUnavailableError(RuntimeError):
+    """Speech synthesis totally failed; honest Arabic + English reason.
+
+    Raised instead of silently returning zero bytes so callers/UI can tell
+    the user instead of pretending to speak.
+    """
+
+    def __init__(self, message_ar: str, message_en: str):
+        super().__init__(message_ar)
+        self.message_ar = message_ar
+        self.message_en = message_en
+
+
+def edge_tts_available() -> bool:
+    return importlib.util.find_spec("edge_tts") is not None
 
 
 def detect_text_language(text: str) -> str:
@@ -184,6 +202,22 @@ class NeuralTTSEngine:
 
     def __init__(self, default_voice: str = DEFAULT_VOICE):
         self.default_voice = default_voice
+        self.last_error_ar: Optional[str] = None
+        self.last_error_en: Optional[str] = None
+        self.last_engine: Optional[str] = None
+
+    def _fail(self, detail: str = "") -> TTSUnavailableError:
+        self.last_error_ar = (
+            "تعذر توليد الصوت حالياً. النطق العصبي (edge-tts) يحتاج اتصالاً بالإنترنت، "
+            "ولا يوجد صوت Piper محلي مثبت كبديل. تحقق من الاتصال ثم جرّب مجدداً."
+        )
+        self.last_error_en = (
+            "Could not synthesize speech. Neural TTS (edge-tts) needs internet "
+            "and no local Piper voice is installed as a fallback. Check the connection and retry."
+        )
+        if detail:
+            logger.warning("TTS total failure: %s", detail)
+        return TTSUnavailableError(self.last_error_ar, self.last_error_en)
 
     async def synthesize_to_bytes(
         self, text: str, voice: Optional[str] = None, rate: Optional[str] = None
@@ -209,36 +243,55 @@ class NeuralTTSEngine:
                         piper_engine.synthesize_wav_bytes, clean_text, model_key
                     )
                     if wav_data:
+                        self.last_engine = "piper"
+                        self.last_error_ar = self.last_error_en = None
                         return wav_data
                 except Exception as exc:
                     logger.warning("Piper neural synthesis failed for '%s': %s", model_key, exc)
 
-        # 2. Cloud Edge Neural Synthesis
-        try:
-            import edge_tts
+        # 2. Cloud Edge Neural Synthesis (free, no key; needs internet)
+        edge_error: Optional[Exception] = None
+        if edge_tts_available():
+            try:
+                import edge_tts
 
-            communicate = edge_tts.Communicate(clean_text, target_voice, rate=target_rate)
-            chunks = []
-            async for chunk in communicate.stream():
-                if chunk["type"] == "audio":
-                    chunks.append(chunk["data"])
-            return b"".join(chunks)
+                communicate = edge_tts.Communicate(clean_text, target_voice, rate=target_rate)
+                chunks = []
+                async for chunk in communicate.stream():
+                    if chunk["type"] == "audio":
+                        chunks.append(chunk["data"])
+                audio = b"".join(chunks)
+                if audio:
+                    self.last_engine = "edge-tts"
+                    self.last_error_ar = self.last_error_en = None
+                    return audio
+                edge_error = RuntimeError("edge-tts returned zero audio bytes")
+            except Exception as exc:
+                edge_error = exc
+            logger.warning(
+                "Neural TTS synthesis via edge-tts failed: %s. Attempting offline neural fallback.",
+                edge_error,
+            )
+        else:
+            edge_error = RuntimeError("edge-tts package is not installed in this build")
 
-        except Exception as exc:
-            logger.warning("Neural TTS synthesis via edge-tts failed: %s. Attempting offline neural fallback.", exc)
-            # 3. High-Fidelity Offline Fallback to Piper if available
-            if piper_engine.is_model_installed(DEFAULT_PIPER_ARABIC_VOICE):
-                try:
-                    import asyncio
-                    wav_data = await asyncio.to_thread(
-                        piper_engine.synthesize_wav_bytes, clean_text, DEFAULT_PIPER_ARABIC_VOICE
-                    )
-                    if wav_data:
-                        logger.info("Successfully recovered speech using Piper offline neural voice.")
-                        return wav_data
-                except Exception as p_exc:
-                    logger.debug("Piper fallback error: %s", p_exc)
-            return b""
+        # 3. Offline Fallback to Piper if a voice model is installed
+        if piper_engine.is_model_installed(DEFAULT_PIPER_ARABIC_VOICE):
+            try:
+                import asyncio
+                wav_data = await asyncio.to_thread(
+                    piper_engine.synthesize_wav_bytes, clean_text, DEFAULT_PIPER_ARABIC_VOICE
+                )
+                if wav_data:
+                    logger.info("Successfully recovered speech using Piper offline neural voice.")
+                    self.last_engine = "piper"
+                    self.last_error_ar = self.last_error_en = None
+                    return wav_data
+            except Exception as p_exc:
+                logger.debug("Piper fallback error: %s", p_exc)
+
+        # Total failure is reported honestly, never as silent empty audio.
+        raise self._fail(str(edge_error) if edge_error else "")
 
     async def synthesize_to_file(
         self,
@@ -253,10 +306,35 @@ class NeuralTTSEngine:
             output_path.parent.mkdir(parents=True, exist_ok=True)
             output_path.write_bytes(data)
             return output_path
-        raise RuntimeError("Synthesis returned zero audio bytes.")
+        raise self._fail("synthesis returned zero audio bytes")
 
     def get_status(self) -> Dict[str, Any]:
+        piper_ready = piper_engine.is_model_installed(DEFAULT_PIPER_ARABIC_VOICE)
+        edge_ready = edge_tts_available()
+        if edge_ready and piper_ready:
+            engine = "edge-tts+piper"
+        elif edge_ready:
+            engine = "edge-tts"
+        elif piper_ready:
+            engine = "piper"
+        else:
+            engine = None
         return {
+            "available": bool(edge_ready or piper_ready),
+            "engine": engine,
+            "edge_tts_available": edge_ready,
+            "piper_model_installed": piper_ready,
+            "last_engine": self.last_engine,
+            "last_error_ar": self.last_error_ar,
+            "last_error_en": self.last_error_en,
+            "reason_ar": (
+                None if engine else
+                "لا يوجد محرك نطق متاح: edge-tts غير مثبت ولا صوت Piper محلي مثبت."
+            ),
+            "reason_en": (
+                None if engine else
+                "No speech engine available: edge-tts is not installed and no local Piper voice is installed."
+            ),
             "default_voice": self.default_voice,
             "available_voices": VOICE_CATALOG,
             "backend": "edge_tts_and_piper_neural",

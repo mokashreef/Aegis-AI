@@ -76,30 +76,44 @@ async def test_analyze_screen_flow(mock_capture):
     assert res["resolution"] == "1920x1080"
 
 
-@patch.object(screen_vision_analyzer, "analyze_screen")
-def test_analyze_screen_tool(mock_analyze):
-    """Verifies AnalyzeScreenTool execution."""
-    import asyncio
+def test_analyze_screen_tool():
+    """AnalyzeScreenTool is grounded in screenshot+OCR only (v2.0.0).
 
-    mock_analyze.return_value = {
+    It must not delegate to a vision synthesizer that can invent screen
+    contents; a failed capture is reported honestly.
+    """
+    import asyncio
+    from unittest.mock import AsyncMock, patch as _patch
+
+    tool = AnalyzeScreenTool()
+    ok_res = {
         "success": True,
-        "analysis": "تم فحص الشاشة بنجاح.",
+        "description": "النافذة النشطة: Visual Studio Code. النص المقروء: تم فحص الشاشة",
         "active_window": "Visual Studio Code",
         "resolution": "1920x1080",
         "screenshot_path": "test.jpg",
-        "screenshot_url": "/api/vision/latest-screen",
         "latency_ms": 50.0,
-        "vision_model_used": "Aegis Vision Synthesizer",
-        "has_local_vision_model": False,
-        "open_windows": ["VS Code", "Chrome"],
+        "ocr_text": "تم فحص الشاشة",
+        "lines": ["تم فحص الشاشة"],
     }
-
-    tool = AnalyzeScreenTool()
-    tool_res = asyncio.run(tool.execute(query="حلل الشاشة"))
+    with _patch(
+        "aegis_core.automation.screen_describe.describe_screen",
+        new=AsyncMock(return_value=ok_res),
+    ):
+        tool_res = asyncio.run(tool.execute(query="حلل الشاشة"))
     assert tool_res.success is True
     assert "تم فحص الشاشة" in tool_res.message
     assert tool_res.data["active_window"] == "Visual Studio Code"
+    assert tool_res.data["grounded_in"] == "ocr+active_window"
 
+    fail_res = {"success": False, "description": "ما قدرت أقرأ الشاشة حالياً."}
+    with _patch(
+        "aegis_core.automation.screen_describe.describe_screen",
+        new=AsyncMock(return_value=fail_res),
+    ):
+        tool_res = asyncio.run(tool.execute(query="حلل الشاشة"))
+    assert tool_res.success is False
+    assert "ما قدرت" in (tool_res.message or tool_res.error or "")
 
 def test_api_vision_analyze():
     """Verifies POST /api/vision/analyze API endpoint."""

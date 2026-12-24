@@ -10,6 +10,13 @@ placed where Tauri's ``externalBin`` expects it:
 Usage:
     pip install -r backend/requirements.txt pyinstaller
     python scripts/build_sidecar.py --target x86_64-unknown-linux-gnu
+
+v2.0.0: the voice stack (faster-whisper STT + onnxruntime wake word) is
+bundled, so the sidecar grows by roughly 100MB+ versus the old light core.
+Model weights are not bundled: whisper tiny (~75MB) and the English
+openWakeWord models (a few MB) download once on first use. Piper stays
+excluded (optional requirements-voice.txt extra); edge-tts is bundled.
+Not yet verified on Mohammad's Windows machine.
 """
 
 import argparse
@@ -59,12 +66,35 @@ def main() -> int:
         "uvicorn",
         "--hidden-import",
         "aegis_core.main",
-        # Heavy optional voice stack is a separate opt-in download, never
-        # baked into the light core sidecar.
-        "--exclude-module",
+        # Voice stack ships in the bundle (v2.0.0): offline STT +
+        # English-only wake word. These packages load native libraries /
+        # data files dynamically, so collect them fully.
+        "--collect-all",
         "faster_whisper",
-        "--exclude-module",
+        "--collect-all",
+        "ctranslate2",
+        "--collect-all",
         "onnxruntime",
+        "--collect-all",
+        "sounddevice",
+        "--collect-all",
+        "tokenizers",
+        "--hidden-import",
+        "faster_whisper",
+        "--hidden-import",
+        "ctranslate2",
+        "--hidden-import",
+        "onnxruntime",
+        "--hidden-import",
+        "sounddevice",
+        "--hidden-import",
+        "numpy",
+        "--hidden-import",
+        "av",
+        "--hidden-import",
+        "huggingface_hub",
+        # Piper offline TTS remains an optional opt-in extra
+        # (requirements-voice.txt), never baked into the sidecar.
         "--exclude-module",
         "piper",
         "--hidden-import",

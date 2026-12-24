@@ -18,6 +18,10 @@ import {
   FolderOpen,
   CheckCircle,
   Loader2,
+  Moon,
+  Circle,
+  Sun,
+  Monitor,
 } from "lucide-react";
 import { UserSettings, VoiceCatalogItem, QuickActionItem, InstallerStatus } from "../types";
 import {
@@ -378,10 +382,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
-                    { id: "dark", label: "Dark Slate", label_ar: "دارك سليت", icon: "🌌" },
-                    { id: "oled", label: "OLED Black", label_ar: "أسود فاحم", icon: "⚫" },
-                    { id: "light", label: "Light Glass", label_ar: "زجاجي فاتح", icon: "☀️" },
-                    { id: "system", label: "System Sync", label_ar: "مع النظام", icon: "💻" },
+                    { id: "dark", label: "Dark Slate", label_ar: "دارك سليت", icon: Moon },
+                    { id: "oled", label: "OLED Black", label_ar: "أسود فاحم", icon: Circle },
+                    { id: "light", label: "Light Glass", label_ar: "زجاجي فاتح", icon: Sun },
+                    { id: "system", label: "System Sync", label_ar: "مع النظام", icon: Monitor },
                   ].map((t) => (
                     <button
                       key={t.id}
@@ -396,7 +400,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           : "bg-slate-800/80 border-slate-700/60 text-slate-400 hover:text-slate-200"
                       }`}
                     >
-                      <span className="text-sm">{t.icon}</span>
+                      <t.icon className="w-4 h-4" />
                       <span className="font-semibold text-center leading-tight">
                         {localSettings.language === "ar" ? t.label_ar : t.label}
                       </span>
@@ -958,8 +962,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <Package className="w-3.5 h-3.5" />
                         <span>
                           {localSettings.language === "ar"
-                            ? "⚡ إنشاء ملف تثبيت تلقائي بنقرة واحدة (Build Installer)"
-                            : "⚡ Build One-Click Installer (.exe)"}
+                            ? "إنشاء ملف تثبيت تلقائي بنقرة واحدة (Build Installer)"
+                            : "Build One-Click Installer (.exe)"}
                         </span>
                       </>
                     )}

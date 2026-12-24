@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 from typing import List
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -54,7 +54,7 @@ class Settings(BaseSettings):
 
     # Core Application Metadata
     app_name: str = Field(default="Aegis AI", description="Application display name")
-    app_version: str = Field(default="1.5.0", description="Semantic version string")
+    app_version: str = Field(default="2.0.0", description="Semantic version string")
     debug: bool = Field(default=False, description="Debug mode toggle for verbose telemetry")
     environment: str = Field(default="development", description="Environment: development, test, production")
 
@@ -88,6 +88,25 @@ class Settings(BaseSettings):
         default=True,
         description="Enable free, zero-key anonymous fallback endpoints (Pollinations) if Ollama is unreachable",
     )
+    first_token_timeout_seconds: float = Field(
+        default=40.0,
+        description="Max wait for the first streamed token before an honest Arabic timeout error (AEGIS_FIRST_TOKEN_TIMEOUT_SECONDS)",
+    )
+    # Optional BYOK OpenAI-compatible provider (never required, no key by default).
+    # Env: AEGIS_OPENAI_COMPATIBLE_BASE_URL / _API_KEY / _MODEL
+    # (plain OPENAI_BASE_URL / OPENAI_API_KEY / OPENAI_MODEL also honoured).
+    openai_compatible_base_url: str = Field(
+        default="",
+        description="Optional OpenAI-compatible base URL, e.g. https://api.example.com/v1 or http://localhost:1234/v1",
+    )
+    openai_compatible_api_key: SecretStr = Field(
+        default=SecretStr(""),
+        description="Optional BYOK API key for the OpenAI-compatible provider; empty for keyless local servers",
+    )
+    openai_compatible_model: str = Field(
+        default="",
+        description="Model id for the optional OpenAI-compatible provider",
+    )
 
     # Desktop Automation & Safety
     require_confirmation_for_destructive: bool = Field(
@@ -109,9 +128,15 @@ class Settings(BaseSettings):
 
     # Voice Pipeline
     voice_enabled: bool = Field(default=True, description="Enable voice synthesis and transcription interfaces")
-    whisper_model_size: str = Field(default="tiny", description="Faster-Whisper model size (tiny, base, small, medium)")
+    whisper_model_size: str = Field(
+        default="tiny",
+        description="Faster-Whisper model size: tiny (~75MB download, default) or base (~145MB, better Arabic) / small / medium",
+    )
     piper_voice: str = Field(default="en_US-lessac-medium", description="Piper neural TTS voice identifier")
-    wake_word_enabled: bool = Field(default=True, description="Enable continuous background wake word listening")
+    wake_word_enabled: bool = Field(
+        default=False,
+        description="Opt-in wake word (English openWakeWord models only, e.g. hey_jarvis; no free Arabic model). Push-to-talk is the default.",
+    )
     wake_word_model: str = Field(default="hey_jarvis", description="Acoustic keyword model name")
     wake_word_threshold: float = Field(default=0.55, description="Confidence threshold [0.0 - 1.0]")
 

@@ -21,6 +21,16 @@ from aegis_core.voice.wake_word import wake_word_listener
 
 router = APIRouter()
 
+# Register the full automation tool set (idempotent). main.py keeps its own
+# explicit list; this guarantees newer tools (settings/power/memory-era
+# commands) are present in the shared registry regardless of import order.
+try:
+    from aegis_core.automation import register_default_tools as _register_automation_tools
+
+    _register_automation_tools()
+except Exception as _exc:  # pragma: no cover - defensive
+    logger.warning("Automation tool registration skipped: %s", _exc)
+
 
 class CreateTimerRequest(BaseModel):
     duration_seconds: int = Field(description="Timer duration in seconds")
@@ -222,12 +232,28 @@ async def transcribe_audio(file: UploadFile = File(...)) -> Dict[str, Any]:
         if not content:
             return {"text": "", "length": 0, "success": True, "empty": True, "notice": "Audio payload empty."}
         temp_path.write_bytes(content)
+        detailed = getattr(
+            voice_controller, "transcribe_audio_file_detailed", None
+        )
+        if callable(detailed):
+            result = await detailed(temp_path)
+            text = result.get("text", "")
+            return {
+                "text": text,
+                "length": len(text),
+                "success": True,
+                "empty": len(text) == 0,
+                "language": result.get("language"),
+                "language_probability": result.get("language_probability"),
+                "duration": result.get("duration"),
+            }
         text = await voice_controller.transcribe_audio_file(temp_path)
         return {
             "text": text,
             "length": len(text),
             "success": True,
             "empty": len(text) == 0,
+            "language": None,
         }
     except Exception as exc:
         logger.error("Audio upload transcription failed: %s", exc)
@@ -243,9 +269,17 @@ async def transcribe_audio(file: UploadFile = File(...)) -> Dict[str, Any]:
 @router.post("/voice/synthesize")
 async def synthesize_speech(req: SpeakRequest):
     """Generates natural neural speech audio bytes (MP3) for browser/webview playback."""
-    audio_bytes = await tts_engine.synthesize_to_bytes(req.text, req.voice)
+    try:
+        audio_bytes = await tts_engine.synthesize_to_bytes(req.text, req.voice)
+    except Exception as exc:
+        # Honest Arabic reason (e.g. TTSUnavailableError), never silence.
+        logger.error("Speech synthesis failed: %s", exc)
+        return Response(status_code=503, content=str(exc))
     if not audio_bytes:
-        return Response(status_code=500, content="Failed to synthesize neural audio.")
+        return Response(
+            status_code=503,
+            content="تعذر توليد الصوت حالياً. تحقق من الاتصال بالإنترنت وحاول مجدداً.",
+        )
     return Response(content=audio_bytes, media_type="audio/mpeg")
 
 
@@ -660,3 +694,223 @@ async def reload_community_plugins() -> Dict[str, Any]:
         "active_plugins": plugin_loader.list_loaded_plugins(),
     }
 
+
+
+# -------------------------------------------------------------
+# v2.0.0: searchable/deletable local memory + voice/onboarding status
+# -------------------------------------------------------------
+
+@router.get("/memory/search")
+async def search_memory(q: str = Query(default=""), limit: int = Query(default=50, ge=1, le=200)) -> Dict[str, Any]:
+    """Searches stored conversation memory. Empty query returns no results."""
+    results = session_manager.search_messages(q, limit=limit)
+    return {
+        "query": q,
+        "results": [
+            {
+                "id": item["id"],
+                "role": item["role"],
+                "content": item["content"],
+                "created_at": item["created_at"],
+            }
+            for item in results
+        ],
+    }
+
+
+@router.delete("/memory/messages/{message_id}")
+async def delete_memory_message(message_id: int) -> Dict[str, Any]:
+    """Permanently deletes one stored message by id."""
+    if not session_manager.delete_message(message_id):
+        raise HTTPException(status_code=404, detail="Message not found in local memory.")
+    return {"id": message_id, "deleted": True}
+
+
+@router.delete("/memory/all")
+async def delete_all_memory() -> Dict[str, Any]:
+    """Permanently deletes all stored messages and tool-execution records.
+
+    Sessions and preferences are kept. Returns real deleted counts.
+    """
+    counts = session_manager.delete_all_messages()
+    return {"deleted": True, **counts}
+
+
+def _fallback_voice_status() -> Dict[str, Any]:
+    """Direct, honest voice-stack checks (used when voice.status is absent)."""
+    import importlib.util
+
+    stt_package = importlib.util.find_spec("faster_whisper") is not None
+    stt_loaded = False
+    stt_model = getattr(settings, "whisper_model_size", None)
+    try:
+        from aegis_core.voice.stt import stt_engine
+
+        stt_loaded = bool(stt_engine.is_loaded())
+        stt_model = getattr(stt_engine, "model_size", stt_model)
+    except Exception:
+        pass
+    if not stt_package:
+        stt = {"available": False, "engine": "faster-whisper", "model": stt_model,
+               "reason": "حزمة faster-whisper غير مثبتة (ثبّت requirements-voice.txt)."}
+    elif stt_loaded:
+        stt = {"available": True, "engine": "faster-whisper", "model": stt_model, "reason": None}
+    else:
+        stt = {"available": True, "engine": "faster-whisper", "model": stt_model,
+               "reason": "الموديل بينحمّل عند أول استخدام صوتي."}
+
+    edge_tts = importlib.util.find_spec("edge_tts") is not None
+    piper_ready = False
+    try:
+        from aegis_core.voice.piper_engine import piper_engine
+
+        status = piper_engine.get_status() if hasattr(piper_engine, "get_status") else {}
+        piper_ready = bool(
+            status.get("available") or status.get("installed") or status.get("model_installed")
+        )
+    except Exception:
+        piper_ready = False
+    if piper_ready:
+        tts = {"available": True, "engine": "piper"}
+    elif edge_tts:
+        tts = {"available": True, "engine": "edge-tts"}
+    else:
+        tts = {"available": False, "engine": None}
+
+    wake_stack = (
+        importlib.util.find_spec("onnxruntime") is not None
+        and importlib.util.find_spec("numpy") is not None
+    )
+    wake_models = False
+    try:
+        models_dir = wake_word_listener.engine.models_dir
+        wake_models = (models_dir / "melspectrogram.onnx").exists() and (
+            models_dir / "embedding_model.onnx"
+        ).exists()
+    except Exception:
+        wake_models = False
+    if wake_stack and wake_models:
+        wakeword = {"available": True, "reason": None}
+    elif not wake_stack:
+        wakeword = {"available": False,
+                    "reason": "حزم كلمة التنبيه (onnxruntime/numpy) غير مثبتة."}
+    else:
+        wakeword = {"available": False,
+                    "reason": "موديلات كلمة التنبيه غير منزّلة بعد."}
+
+    return {"stt": stt, "tts": tts, "wakeword": wakeword}
+
+
+async def _voice_status() -> Dict[str, Any]:
+    """Voice status via voice.status when present, else direct checks.
+
+    The voice team's module is built in parallel, so its result is merged
+    over the honest fallback shape: missing keys never break the API and
+    unavailable pieces are never claimed as available by default.
+    """
+    fallback = _fallback_voice_status()
+    try:
+        from aegis_core.voice.status import get_voice_status
+
+        result = get_voice_status()
+        if hasattr(result, "__await__"):
+            result = await result
+        if isinstance(result, dict):
+            for section in ("stt", "tts", "wakeword"):
+                incoming = result.get(section)
+                if isinstance(incoming, dict):
+                    merged = dict(fallback[section])
+                    merged.update({k: v for k, v in incoming.items() if v is not None})
+                    # Keep the exact contracted keys for stt/tts/wakeword.
+                    fallback[section] = {
+                        key: merged.get(key) for key in fallback[section]
+                    }
+    except Exception as exc:
+        logger.debug("voice.status unavailable, using direct checks: %s", exc)
+    return fallback
+
+
+@router.get("/voice/status")
+async def get_voice_status_endpoint() -> Dict[str, Any]:
+    """STT/TTS/wake-word availability, honestly reported."""
+    return await _voice_status()
+
+
+async def _onboarding_status() -> Dict[str, Any]:
+    """First-run readiness: provider, Ollama models, voice, Arabic/English hints."""
+    voice = await _voice_status()
+    ollama_available = False
+    ollama_models: List[str] = []
+    provider = "offline"
+    try:
+        ollama = OllamaProvider()
+        health = await ollama.probe_health()
+        ollama_available = bool(health.get("server_running"))
+        ollama_models = [str(m) for m in (health.get("models") or []) if m]
+        if ollama_available and ollama_models:
+            provider = "ollama"
+        elif ollama_available:
+            provider = "ollama"
+    except Exception as exc:
+        logger.debug("Ollama probe failed for onboarding status: %s", exc)
+
+    # The voice team's onboarding helper may add provider/hints; merge
+    # defensively without letting it override measured Ollama facts.
+    extra_hints_ar: List[str] = []
+    extra_hints_en: List[str] = []
+    try:
+        from aegis_core.voice.status import get_onboarding_status
+
+        result = get_onboarding_status()
+        if hasattr(result, "__await__"):
+            result = await result
+        if isinstance(result, dict):
+            # The voice/onboarding helper knows about BYOK/cloud config;
+            # prefer its provider label, keep measured Ollama facts ours.
+            if isinstance(result.get("provider"), str) and result["provider"]:
+                provider = result["provider"]
+            extra_hints_ar = [str(h) for h in (result.get("hints_ar") or [])]
+            extra_hints_en = [str(h) for h in (result.get("hints_en") or [])]
+    except Exception as exc:
+        logger.debug("voice onboarding status unavailable: %s", exc)
+
+    hints_ar: List[str] = []
+    hints_en: List[str] = []
+    if not ollama_available:
+        hints_ar.append("Ollama غير شغال: ثبّته وشغّله حتى يشتغل الذكاء المحلي.")
+        hints_en.append("Ollama is not running: install and start it for local AI.")
+    elif not ollama_models:
+        hints_ar.append("Ollama شغال بس ما في أي موديل منزّل: نزّل موديل مثل qwen2.5:1.5b.")
+        hints_en.append("Ollama is running but no model is downloaded: pull one, e.g. qwen2.5:1.5b.")
+    if not voice["stt"]["available"]:
+        hints_ar.append("التعرف على الصوت غير متاح: ثبّت حزم الصوت (requirements-voice.txt).")
+        hints_en.append("Speech recognition is unavailable: install the voice requirements.")
+    if not voice["tts"]["available"]:
+        hints_ar.append("النطق الصوتي غير متاح حالياً.")
+        hints_en.append("Text-to-speech is currently unavailable.")
+    if not voice["wakeword"]["available"]:
+        hints_ar.append("كلمة التنبيه غير متاحة حالياً؛ استخدم زر الميكروفون أو الكتابة.")
+        hints_en.append("Wake word is unavailable; use the microphone button or typing.")
+    for hint in extra_hints_ar:
+        if hint not in hints_ar:
+            hints_ar.append(hint)
+    for hint in extra_hints_en:
+        if hint not in hints_en:
+            hints_en.append(hint)
+
+    return {
+        "provider": provider,
+        "ollama_available": ollama_available,
+        "ollama_models": ollama_models,
+        "stt_available": bool(voice["stt"]["available"]),
+        "tts_available": bool(voice["tts"]["available"]),
+        "wakeword_available": bool(voice["wakeword"]["available"]),
+        "hints_ar": hints_ar,
+        "hints_en": hints_en,
+    }
+
+
+@router.get("/onboarding/status")
+async def get_onboarding_status_endpoint() -> Dict[str, Any]:
+    """First-run readiness with honest gaps and bilingual hints."""
+    return await _onboarding_status()

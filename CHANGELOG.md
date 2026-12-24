@@ -9,6 +9,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### [2.0.0] - Unreleased (pending real-Windows acceptance)
+
+A large step toward (and beyond) AYO-class desktop assistants, keeping the
+free/open-source/local-first guarantees: no mandatory subscription, no
+required paid API keys, Windows/macOS/Linux.
+
+- **Overlay UI**: glass floating bar, live states (listening/thinking/
+  executing/speaking/idle), token streaming with typing cursor, instant
+  cancel, push-to-talk, quick actions incl. «شو على شاشتي؟», full Arabic
+  RTL + English toggle, safe Markdown without raw symbols, honest
+  connection state, first-run onboarding, searchable/deletable local
+  memory panel, confirmation cards for dangerous actions, reply latency.
+- **Voice in the bundle**: Arabic/English edge-tts; offline STT via
+  faster-whisper now ships in the sidecar (model `tiny` ~75MB downloads
+  once on first use, `base` optional for better Arabic); push-to-talk is
+  the primary input. Wake word (openWakeWord) is opt-in and its models
+  are **English-only** (`hey_jarvis`) — no free Arabic wake-word model
+  exists yet, and the app says so. Bundle grows by ~100MB+ for the voice
+  stack; that cost is deliberate and documented.
+- **Speed**: status events, first-token timeout with an honest Arabic
+  message, `latency_ms`/`first_token_ms` measured, logged and shown,
+  deterministic Arabic command routing before any model call, instant
+  cancellation over WebSocket.
+- **Computer control**: much wider natural Arabic (Levantine + MSA) and
+  English commands — sites/apps/files/folders/drives, explicit search
+  only (unknown names never become a Google search), Windows Settings
+  pages, volume/brightness, screenshot, clipboard, notes, reminders,
+  media, weather (wttr.in, free). Delete/close/power/send/pay/format
+  require confirmation and are never executed without it.
+- **Honest screen reading**: screenshot + Arabic/English OCR + active
+  window title only; a failed capture says «ما قدرت أقرأ الشاشة» and
+  invents nothing.
+- **Model providers**: local Ollama (when a model exists) → optional
+  OpenAI-compatible BYOK (user-configured, key never logged) → free
+  fallback. Onboarding reports the real state (e.g. Ollama with no
+  models) instead of pretending.
+- **Not yet verified**: this release is not claimed to match AYO until it
+  passes the real-Windows acceptance tests on the maintainer's machine
+  (install over running version, zero terminals, no forced always-on-top,
+  «افتح لي موقع ريديت», formatted Arabic, «شو على شاشتي؟», Arabic voice
+  in/out, quit kills the core). See `docs/V2_AYO_COMPARISON.md`.
+
 ## [1.1.0] - 2026-11-22
 
 ### Added - Phase 22: Piper Neural Arabic TTS, Native WinRT OCR, Adaptive OLED Theme, Multi-Monitor Snapping & Modular Community Plugins

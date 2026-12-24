@@ -73,7 +73,9 @@ async def test_ocr_engine_error_handling():
     with patch("winocr.recognize_pil", side_effect=RuntimeError("OCR engine crashed")):
         res = await engine.extract_text(image_or_path=test_img)
         assert res["success"] is False
-        assert "OCR engine crashed" in res["error"]
+        # v2.0.0: clean Arabic error, never the raw exception text.
+        assert "تعذرت قراءة النص" in res["error"]
+        assert "OCR engine crashed" not in res["error"]
         assert res["text"] == ""
         assert res["lines"] == []
 

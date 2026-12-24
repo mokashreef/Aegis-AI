@@ -1,12 +1,26 @@
 """
 Aegis AI - Real-time WebSocket Protocol Gateway.
 Provides token-by-token streaming, tool telemetry, and interactive confirmation cards to the HUD.
+
+v2.0.0 contract:
+  inbound : {"type": "user_message", "content": str, "user_confirmed"?: bool}
+            {"type": "cancel"}   -> cancels the running task immediately
+            {"type": "ping"}     -> {"type": "pong"} (works mid-task)
+  outbound: status / stream_start / token / stream_end{latency_ms,first_token_ms}
+            tool_start / tool_result / confirmation_required / cancelled / error
+            (see aegis_core.agent.planner for the exact event shapes)
+
+The receive loop runs in parallel with the agent task, so cancel and ping are
+honoured while a task is streaming instead of queueing behind it.
 """
 
+import asyncio
 import json
-from typing import Any, Dict, Set
+from typing import Any, Dict, Optional, Set
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from aegis_core.agent.planner import agent_planner
+
+from aegis_core.agent.planner import agent_planner, status_event
 from aegis_core.utils.logger import logger
 
 ws_router = APIRouter()
@@ -29,47 +43,92 @@ async def websocket_chat_endpoint(websocket: WebSocket, session_id: str):
     _active_websockets.add(websocket)
     logger.info("WebSocket client connected to session: %s", session_id)
 
+    send_lock = asyncio.Lock()
+    current_task: Optional[asyncio.Task] = None
+
+    async def send(event: Dict[str, Any]) -> None:
+        async with send_lock:
+            await websocket.send_json(event)
+
+    async def run_task(prompt: str, user_confirmed: bool) -> None:
+        try:
+            async for event in agent_planner.execute_task(
+                user_prompt=prompt,
+                session_id=session_id,
+                user_confirmed=user_confirmed,
+            ):
+                await send(event)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("Error processing agent task: %s", exc, exc_info=True)
+            try:
+                await send({
+                    "type": "error",
+                    "message": f"حدث خطأ أثناء تنفيذ الطلب: {exc}",
+                })
+                await send(status_event("idle"))
+            except Exception:
+                pass
+
+    async def cancel_current() -> bool:
+        """Cancel the running task (if any); True when one was cancelled."""
+        nonlocal current_task
+        task = current_task
+        if task is None or task.done():
+            current_task = None
+            return False
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        current_task = None
+        return task.cancelled()
+
     try:
         while True:
             raw_text = await websocket.receive_text()
             try:
                 data = json.loads(raw_text)
             except json.JSONDecodeError:
-                await websocket.send_json({"type": "error", "message": "Invalid JSON payload."})
+                await send({"type": "error", "message": "رسالة غير صالحة (Invalid JSON payload)."})
+                continue
+            if not isinstance(data, dict):
+                await send({"type": "error", "message": "رسالة غير صالحة: يجب أن تكون كائن JSON."})
                 continue
 
             msg_type = data.get("type", "user_message")
 
-            # Heartbeat ping
             if msg_type == "ping":
-                await websocket.send_json({"type": "pong"})
+                await send({"type": "pong"})
+                continue
+
+            if msg_type == "cancel":
+                if await cancel_current():
+                    await send({"type": "cancelled"})
+                    await send(status_event("idle"))
+                else:
+                    await send(status_event("idle"))
                 continue
 
             if msg_type == "user_message":
-                prompt = data.get("content", "").strip()
+                prompt = str(data.get("content", "") or "").strip()
                 user_confirmed = bool(data.get("user_confirmed", False))
-
                 if not prompt:
-                    await websocket.send_json({"type": "error", "message": "Prompt cannot be empty."})
+                    await send({"type": "error", "message": "الرسالة فارغة. اكتب طلبك أولاً."})
                     continue
+                # A new message supersedes a still-running task.
+                if await cancel_current():
+                    await send({"type": "cancelled"})
+                current_task = asyncio.create_task(run_task(prompt, user_confirmed))
+                continue
 
-                try:
-                    async for event in agent_planner.execute_task(
-                        user_prompt=prompt,
-                        session_id=session_id,
-                        user_confirmed=user_confirmed,
-                    ):
-                        await websocket.send_json(event)
-                except Exception as exc:
-                    logger.error("Error processing agent task: %s", exc, exc_info=True)
-                    await websocket.send_json({
-                        "type": "error",
-                        "message": f"Processing error: {str(exc)}",
-                    })
+            await send({"type": "error", "message": f"نوع رسالة غير معروف: {msg_type}"})
 
     except WebSocketDisconnect:
         logger.info("WebSocket client disconnected from session: %s", session_id)
     except Exception as exc:
         logger.error("Unexpected WebSocket error: %s", exc, exc_info=True)
     finally:
+        if current_task is not None and not current_task.done():
+            current_task.cancel()
+            await asyncio.gather(current_task, return_exceptions=True)
         _active_websockets.discard(websocket)

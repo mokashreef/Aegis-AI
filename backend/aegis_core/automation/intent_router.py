@@ -28,6 +28,12 @@ class UserIntent(str, Enum):
     REMINDER = "reminder"
     MEDIA = "media"
     NOTES = "notes"
+    SETTINGS = "settings"
+    POWER = "power"
+    DANGEROUS = "dangerous"
+    DATETIME = "datetime"
+    WEATHER = "weather"
+    OPEN_PATH = "open_path"
     CONVERSATION = "conversation"
 
 
@@ -241,6 +247,78 @@ ARABIC_URL_TRANSLATIONS: Dict[str, str] = {
 }
 
 
+# v2.0.0: wider Arabic app names (Levantine + MSA spellings).
+ARABIC_APP_TRANSLATIONS.update({
+    "اوتلوك": "outlook", "أوتلوك": "outlook", "البريد": "outlook",
+    "ون نوت": "onenote", "اكسس": "msaccess", "أكسس": "msaccess",
+    "سلاك": "slack", "سكايب": "skype", "فايبر": "viber", "سيجنال": "signal",
+    "في ال سي": "vlc", "مشغل الفيديو": "vlc", "الكاميرا": "microsoft.windows.camera:",
+    "الصور": "ms-photos:", "المتجر": "ms-windows-store:",
+    "متجر مايكروسوفت": "ms-windows-store:", "التقويم": "outlookcal:",
+    "اداة القص": "snippingtool", "أداة القص": "snippingtool", "القصاصة": "snippingtool",
+    "مسجل الصوت": "soundrecorder", "سطر الاوامر": "cmd", "سطر الأوامر": "cmd",
+    "ويندوز تيرمينال": "wt", "الترمينال": "wt",
+    "ادارة الاقراص": "diskmgmt.msc", "إدارة الأقراص": "diskmgmt.msc",
+    "محرر الريجستري": "regedit", "الريجستري": "regedit",
+    "الخدمات": "services.msc", "عارض الاحداث": "eventvwr.msc",
+    "معلومات النظام": "msinfo32", "تنظيف القرص": "cleanmgr",
+    "ادارة الاجهزة": "devmgmt.msc", "إدارة الأجهزة": "devmgmt.msc",
+    "مدير الاجهزة": "devmgmt.msc", "جدار الحماية": "firewall.cpl",
+    "البرامج والميزات": "appwiz.cpl", "خيارات الطاقة": "powercfg.cpl",
+    "اندرويد ستوديو": "studio64", "باي تشارم": "pycharm64",
+    "انتيليج": "idea64", "سب لايم": "sublime_text", "سابلايم": "sublime_text",
+    "نوت باد بلس بلس": "notepad++", "بوست مان": "postman", "بوستمان": "postman",
+    "دوكر": "docker", "اوبسيديان": "obsidian", "انكي": "anki",
+    "اليستريتور": "illustrator", "الإليستريتور": "illustrator",
+    "بريمير": "premiere pro", "افتر افكتس": "afterfx", "بلندر": "blender",
+    "اوتوكاد": "acad", "هذا الكمبيوتر": "explorer", "جهاز الكمبيوتر": "explorer",
+    "الكروم": "chrome", "اليوتيوب": "youtube", "الواتساب": "whatsapp",
+    "التيليجرام": "telegram", "الديسكورد": "discord",
+})
+
+# v2.0.0: wider Arabic website names. A known name always opens the real
+# site directly; an unknown name is never turned into a Google search.
+ARABIC_URL_TRANSLATIONS.update({
+    "انستا": "https://www.instagram.com", "فيس": "https://www.facebook.com",
+    "واتساب ويب": "https://web.whatsapp.com", "واتس اب ويب": "https://web.whatsapp.com",
+    "تيليجرام ويب": "https://web.telegram.org", "تليجرام ويب": "https://web.telegram.org",
+    "إكس": "https://x.com", "ثريدز": "https://www.threads.net",
+    "سناب": "https://web.snapchat.com", "سنابشات": "https://web.snapchat.com",
+    "جيتهاب": "https://www.github.com", "قيت هاب": "https://www.github.com",
+    "ستاك اوفرفلو": "https://stackoverflow.com",
+    "هاكر نيوز": "https://news.ycombinator.com",
+    "برودكت هنت": "https://www.producthunt.com",
+    "تشات جي بي تي": "https://chatgpt.com", "شاتجيبيتي": "https://chatgpt.com",
+    "بيربلكسيتي": "https://www.perplexity.ai", "كوبايلوت": "https://copilot.microsoft.com",
+    "ديب سيك": "https://chat.deepseek.com", "دييب إل": "https://www.deepl.com",
+    "ديبل": "https://www.deepl.com", "هاغينغ فيس": "https://huggingface.co",
+    "كاجل": "https://www.kaggle.com", "ليت كود": "https://leetcode.com",
+    "كود فورسز": "https://codeforces.com", "يوديمي": "https://www.udemy.com",
+    "كورسيرا": "https://www.coursera.org", "خان اكاديمي": "https://www.khanacademy.org",
+    "شي ان": "https://www.shein.com", "علي بابا": "https://www.alibaba.com",
+    "جوميا": "https://www.jumia.com", "طلبات": "https://www.talabat.com",
+    "كريم": "https://www.careem.com", "اوبر": "https://www.uber.com",
+    "بوكينج": "https://www.booking.com", "اير بي ان بي": "https://www.airbnb.com",
+    "ابل ميوزك": "https://music.apple.com", "يوتيوب ميوزك": "https://music.youtube.com",
+    "امازون برايم": "https://www.primevideo.com", "ديزني": "https://www.disneyplus.com",
+    "بي بي سي": "https://www.bbc.com/arabic", "سكاي نيوز": "https://www.skynewsarabia.com",
+    "الحدث": "https://www.alhadath.net", "كوورا": "https://ar.quora.com",
+    "ميديوم": "https://medium.com", "ديف تو": "https://dev.to",
+    "هاش نود": "https://hashnode.com", "فيرسل": "https://vercel.com",
+    "نتليفاي": "https://www.netlify.com", "هوستنجر": "https://www.hostinger.com",
+    "كلاود فلير": "https://www.cloudflare.com", "ووردبريس": "https://wordpress.com",
+    "شوبيفاي": "https://www.shopify.com", "كفيل": "https://kafiil.com",
+    "لينكدإن": "https://www.linkedin.com", "الريديت": "https://www.reddit.com",
+    "اليوتيوب": "https://www.youtube.com", "الفيسبوك": "https://www.facebook.com",
+    "الانستغرام": "https://www.instagram.com", "الانستقرام": "https://www.instagram.com",
+    "التويتر": "https://x.com", "الجوجل": "https://www.google.com",
+    "الجيميل": "https://mail.google.com", "النتفليكس": "https://www.netflix.com",
+    "الامازون": "https://www.amazon.com", "الأمازون": "https://www.amazon.com",
+    "الويكيبيديا": "https://ar.wikipedia.org", "الخرائط": "https://maps.google.com",
+    "جوجل مابس": "https://maps.google.com", "الترجمة": "https://translate.google.com",
+})
+
+
 def resolve_url_name(name: str) -> Optional[str]:
     """Resolves website name, brand or domain alias to an exact canonical URL."""
     k = name.strip().lower()
@@ -297,6 +375,308 @@ def normalize_spoken_arabic_text(text: str) -> str:
     return t
 
 
+
+# ---------------------------------------------------------------------------
+# v2.0.0 wide natural-command routing (Levantine + MSA + English).
+#
+# Confirmation policy (enforced by the plugin registry risk gate, see
+# system_tools.CONFIRMATION_REQUIRED_TOOLS): close_application,
+# power_action (lock/sleep/shutdown/restart), delete_path and
+# dangerous_action (send message/email, payment/transfer, disk format,
+# delete-everything) are RESTRICTED_CONFIRM tools. They never execute
+# without user_confirmed=True; the registry returns requires_confirmation.
+# ---------------------------------------------------------------------------
+
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٪", "01234567890123456789%")
+
+_NUMBER_WORDS = {
+    "صفر": 0, "عشرة": 10, "عشره": 10, "عشرين": 20, "ثلاثين": 30, "تلاتين": 30,
+    "اربعين": 40, "أربعين": 40, "خمسين": 50, "ستين": 60, "سبعين": 70,
+    "ثمانين": 80, "تمانين": 80, "تسعين": 90, "مية": 100, "ميه": 100,
+    "مئة": 100, "مائة": 100, "النص": 50, "نص": 50, "الربع": 25, "ربع": 25,
+    "الثلث": 33, "ثلث": 33, "تلت": 33,
+}
+
+_SETTINGS_PAGES = {
+    "الصوت": "sound", "صوت": "sound", "الشاشة": "display", "شاشة": "display",
+    "العرض": "display", "الواي فاي": "network-wifi", "الوايفاي": "network-wifi",
+    "الشبكة": "network", "الانترنت": "network", "الإنترنت": "network",
+    "البلوتوث": "bluetooth", "التطبيقات": "apps", "البرامج": "apps",
+    "الخصوصية": "privacy", "التحديث": "windowsupdate", "التحديثات": "windowsupdate",
+    "الخلفية": "personalization", "التخصيص": "personalization",
+    "البطارية": "batterysaver", "الطاقة": "powersleep", "النوم": "powersleep",
+    "الماوس": "mousetouchpad", "الكيبورد": "typing", "لوحة المفاتيح": "typing",
+    "اللغة": "language", "الحسابات": "accounts", "الاشعارات": "notifications",
+    "الإشعارات": "notifications", "التخزين": "storagesense", "حول": "about",
+    "الجهاز": "about", "الوقت": "dateandtime", "التاريخ": "dateandtime",
+    "الطابعات": "printers", "الكاميرا": "privacy-webcam",
+    "الميكروفون": "privacy-microphone", "المايك": "privacy-microphone",
+    "الموقع": "privacy-location", "الالعاب": "gaming", "الألعاب": "gaming",
+    "سهولة الوصول": "easeofaccess", "الخطوط": "fonts", "الالوان": "colors",
+    "الألوان": "colors", "شريط المهام": "taskbar", "قائمة ابدأ": "start",
+    "sound": "sound", "display": "display", "wifi": "network-wifi",
+    "wi-fi": "network-wifi", "network": "network", "bluetooth": "bluetooth",
+    "apps": "apps", "privacy": "privacy", "update": "windowsupdate",
+    "battery": "batterysaver", "power": "powersleep", "mouse": "mousetouchpad",
+    "keyboard": "typing", "language": "language", "accounts": "accounts",
+    "notifications": "notifications", "storage": "storagesense",
+    "about": "about", "personalization": "personalization",
+}
+
+
+def _level_value(token: str) -> Optional[int]:
+    token = token.strip().strip("%")
+    if token.isdigit():
+        return max(0, min(100, int(token)))
+    return _NUMBER_WORDS.get(token)
+
+
+def _route(intent: UserIntent, name: str, arguments: Dict[str, Any],
+           requires_confirmation: bool = False) -> Dict[str, Any]:
+    result: Dict[str, Any] = {"intent": intent, "name": name, "arguments": arguments}
+    if requires_confirmation:
+        result["requires_confirmation"] = True
+    return result
+
+
+def _route_v200(raw: str, low: str) -> Optional[Dict[str, Any]]:
+    """Wide natural commands added in v2.0.0. Returns None to fall through."""
+    polite = r"(?:\s+لو\s+سمحت|\s+من\s+فضلك)?$"
+
+    # --- Dangerous: disk format / delete everything / send / pay ---------
+    if re.match(r"^(?:ممكن\s+)?(?:فرمت|فورمات|اعمل\s+فورمات|format)\b.*$", raw) or \
+            re.match(r"^format\s+(?:drive|disk)\b.*$", low):
+        return _route(UserIntent.DANGEROUS, "dangerous_action",
+                      {"action": "format", "detail": raw}, requires_confirmation=True)
+    if re.match(r"^(?:ممكن\s+)?(?:احذف|امسح|شيل)\s+(?:كل\s+شي|كل\s+شيء|الكل|كل\s+الملفات|كل\s+المجلدات)\b.*$", raw):
+        return _route(UserIntent.DANGEROUS, "dangerous_action",
+                      {"action": "delete_all", "detail": raw}, requires_confirmation=True)
+    m_delete = re.match(
+        r"^(?:ممكن\s+)?(?:احذف|امسح|شيل)(?:\s+لي)?\s+(?:الملف|ملف|المجلد|مجلد|الصورة|صورة)?\s*(?P<path>.+?)" + polite, raw)
+    if m_delete and not re.match(r"^(?:المؤقت|المنبه|التنبيه)", m_delete.group("path")):
+        return _route(UserIntent.DANGEROUS, "delete_path",
+                      {"path": m_delete.group("path").strip()}, requires_confirmation=True)
+    if re.match(r"^(?:ممكن\s+)?(?:ابعت|ابعث|ارسل|أرسل)(?:\s+لي)?\s+.*(?:ايميل|إيميل|رسالة|واتساب|تيليجرام|مسج).*$", raw) or \
+            re.match(r"^(?:please\s+)?(?:send|email|message)\b.*$", low):
+        return _route(UserIntent.DANGEROUS, "dangerous_action",
+                      {"action": "send", "detail": raw}, requires_confirmation=True)
+    if re.match(r"^(?:ممكن\s+)?(?:ادفع|حوّل|حول)\s+.*(?:فلوس|مبلغ|دولار|دينار|شيكل|ليرة|ريال|\$).*$", raw) or \
+            re.match(r"^(?:please\s+)?(?:pay|transfer\s+money|send\s+money)\b.*$", low):
+        return _route(UserIntent.DANGEROUS, "dangerous_action",
+                      {"action": "payment", "detail": raw}, requires_confirmation=True)
+
+    # --- Power: lock / sleep / shutdown / restart (confirmation) ---------
+    if re.match(r"^(?:ممكن\s+)?(?:اقفل|قفل|سكر|أقفل)(?:\s+لي)?\s+(?:الجهاز|الشاشة|الكمبيوتر|اللابتوب|الحاسوب)" + polite, raw) or \
+            re.match(r"^(?:please\s+)?lock\s+(?:the\s+)?(?:screen|computer|pc|laptop)(?:\s+please)?$", low):
+        return _route(UserIntent.POWER, "power_action", {"action": "lock"},
+                      requires_confirmation=True)
+    if re.match(r"^(?:ممكن\s+)?(?:حط|خلي|خلّي)\s+(?:الجهاز|الكمبيوتر|اللابتوب)\s+(?:ينام|نايم|بالنوم|وضع\s+النوم)" + polite, raw) or \
+            re.match(r"^(?:ممكن\s+)?(?:وضع\s+(?:النوم|السكون)|نوم\s+الجهاز)" + polite, raw) or \
+            re.match(r"^(?:please\s+)?(?:sleep|put\s+(?:the\s+)?(?:computer|pc)\s+to\s+sleep)(?:\s+please)?$", low):
+        return _route(UserIntent.POWER, "power_action", {"action": "sleep"},
+                      requires_confirmation=True)
+    if re.match(r"^(?:ممكن\s+)?(?:طفي|اطفي|أطفي|اغلق|أغلق|سكر|شات\s*داون)(?:\s+لي)?\s+(?:الجهاز|الكمبيوتر|اللابتوب|الحاسوب)" + polite, raw) or \
+            re.match(r"^(?:please\s+)?(?:shut\s*down|power\s+off)\s+(?:the\s+)?(?:computer|pc|laptop)(?:\s+please)?$", low):
+        return _route(UserIntent.POWER, "power_action", {"action": "shutdown"},
+                      requires_confirmation=True)
+    if re.match(r"^(?:ممكن\s+)?(?:اعد\s+تشغيل|أعد\s+تشغيل|ريستارت|اعادة\s+تشغيل)(?:\s+لي)?\s*(?:الجهاز|الكمبيوتر|اللابتوب|الحاسوب)?" + polite, raw) or \
+            re.match(r"^(?:please\s+)?(?:restart|reboot)\s+(?:the\s+)?(?:computer|pc|laptop)(?:\s+please)?$", low):
+        return _route(UserIntent.POWER, "power_action", {"action": "restart"},
+                      requires_confirmation=True)
+
+    # --- Force close an app (confirmation via close_application) ---------
+    m_force = re.match(
+        r"^(?:ممكن\s+)?(?:اقفل|سكر|اغلق|أغلق|انهي|أنهي|اقتل)(?:\s+لي)?\s+(?:تطبيق|برنامج)?\s*(?P<app>.+?)\s+(?:بالقوة|اجباري|إجباري|بالغصب)" + polite, raw) or \
+        re.match(r"^(?:please\s+)?(?:force\s+(?:close|kill|quit)|kill)\s+(?:the\s+)?(?P<app>.+?)(?:\s+please)?$", low)
+    if m_force:
+        app = resolve_app_name(m_force.group("app").strip())
+        return _route(UserIntent.APP_CLOSE, "close_application",
+                      {"process_name": app, "force": True}, requires_confirmation=True)
+
+    # --- Windows Settings pages ------------------------------------------
+    m_settings = re.match(
+        r"^(?:ممكن\s+)?(?:افتح|روح|روّح|وديني|خدني|اذهب)(?:\s+لي)?\s+(?:على\s+|الى\s+|إلى\s+)?"
+        r"(?:اعدادات|إعدادات|الاعدادات|الإعدادات)(?:\s+(?P<page>.+?))?" + polite, raw) or \
+        re.match(r"^(?:please\s+)?(?:open|go\s+to)\s+(?:the\s+)?(?P<page>[a-z\- ]+?)\s+settings(?:\s+please)?$", low) or \
+        re.match(r"^(?:please\s+)?(?:open\s+)?settings(?:\s+please)?$", low)
+    if m_settings:
+        page_raw = ((m_settings.groupdict().get("page") or "") if m_settings else "").strip().lower()
+        page = _SETTINGS_PAGES.get(page_raw, "")
+        if page_raw and not page:
+            for key, uri in _SETTINGS_PAGES.items():
+                if key in page_raw:
+                    page = uri
+                    break
+        return _route(UserIntent.SETTINGS, "open_settings", {"page": page})
+    m_settings_toggle = re.match(
+        r"^(?:ممكن\s+)?(?:شغل|طفي|فعّل|فعل|عطّل|عطل)(?:\s+لي)?\s+(?:ال)?(?P<page>واي\s*فاي|بلوتوث)" + polite, raw)
+    if m_settings_toggle:
+        page = "network-wifi" if "واي" in m_settings_toggle.group("page") else "bluetooth"
+        return _route(UserIntent.SETTINGS, "open_settings", {"page": page})
+
+    # --- Date / time ------------------------------------------------------
+    if re.match(r"^(?:ممكن\s+)?(?:كم\s+الساعة|شو\s+الوقت|ايش\s+الوقت|اي\s+ساعة|شو\s+الساعة|الساعة\s+كم|"
+                r"شو\s+التاريخ(?:\s+اليوم)?|ايش\s+التاريخ(?:\s+اليوم)?|تاريخ\s+اليوم|شو\s+اليوم|اي\s+يوم\s+اليوم|ايش\s+اليوم)" + polite, raw) or \
+            re.match(r"^(?:please\s+)?(?:what\s+time\s+is\s+it|what(?:'s|\s+is)\s+the\s+(?:time|date)|"
+                     r"what\s+day\s+is\s+(?:it|today)|current\s+(?:time|date))(?:\s+please)?$", low):
+        return _route(UserIntent.DATETIME, "get_datetime", {})
+
+    # --- Weather (real free source: wttr.in, fetched by the tool) --------
+    m_weather = re.match(
+        r"^(?:ممكن\s+)?(?:شو|ايش|كيف|ما|ماذا)?\s*(?:الطقس|الجو|حالة\s+الجو|درجة\s+الحرارة)"
+        r"(?:\s+(?:اليوم|بكرة|غداً|غدا|هلق|الآن|الان))?(?:\s+(?:في|ب|على)\s+(?P<city>.+?))?" + polite, raw) or \
+        re.match(r"^(?:please\s+)?(?:what(?:'s|\s+is)\s+the\s+)?weather(?:\s+(?:today|tomorrow))?"
+                 r"(?:\s+in\s+(?P<city>.+?))?(?:\s+please)?$", low)
+    if m_weather and ("طقس" in raw or "الجو" in raw or "حرارة" in raw or "weather" in low):
+        city = (m_weather.groupdict().get("city") or "").strip()
+        return _route(UserIntent.WEATHER, "get_weather", {"city": city})
+
+    # --- Battery ----------------------------------------------------------
+    if re.match(r"^(?:ممكن\s+)?(?:كم|شو|ايش)?\s*(?:نسبة\s+)?(?:البطارية|الشحن|بطارية\s+الجهاز)" + polite, raw) or \
+            re.match(r"^(?:please\s+)?(?:battery|battery\s+(?:level|status|percentage))(?:\s+please)?$", low):
+        return _route(UserIntent.SYSTEM_QUERY, "get_system_telemetry", {})
+
+    # --- Clipboard: copy text / paste / clear / summarize / translate ----
+    if re.match(r"^(?:ممكن\s+)?(?:لخص|لخّص)(?:\s+لي)?\s+(?:الحافظة|اللي\s+نسخته|النص\s+المنسوخ|المنسوخ)" + polite, raw) or \
+            re.match(r"^(?:please\s+)?summarize\s+(?:the\s+)?clipboard(?:\s+please)?$", low):
+        return _route(UserIntent.CLIPBOARD, "clipboard_action", {"action": "summarize"})
+    if re.match(r"^(?:ممكن\s+)?(?:ترجم)(?:\s+لي)?\s+(?:الحافظة|اللي\s+نسخته|النص\s+المنسوخ|المنسوخ)" + polite, raw) or \
+            re.match(r"^(?:please\s+)?translate\s+(?:the\s+)?clipboard(?:\s+please)?$", low):
+        return _route(UserIntent.CLIPBOARD, "clipboard_action", {"action": "translate"})
+    if re.match(r"^(?:ممكن\s+)?(?:الصق|لصق)(?:\s+لي)?(?:\s+(?:اللي\s+نسخته|الحافظة|النص))?" + polite, raw) or \
+            re.match(r"^(?:please\s+)?paste(?:\s+please)?$", low):
+        return _route(UserIntent.CLIPBOARD, "clipboard_action", {"action": "paste"})
+    if re.match(r"^(?:ممكن\s+)?(?:امسح|فضي|فرغ)\s+الحافظة" + polite, raw) or \
+            re.match(r"^(?:please\s+)?clear\s+(?:the\s+)?clipboard(?:\s+please)?$", low):
+        return _route(UserIntent.CLIPBOARD, "clipboard_action", {"action": "clear"})
+    if re.match(r"^(?:ممكن\s+)?(?:شو|ايش)\s+(?:نسخت|بالحافظة|في\s+الحافظة)" + polite, raw):
+        return _route(UserIntent.CLIPBOARD, "get_clipboard", {})
+    m_copy = re.match(r"^(?:ممكن\s+)?(?:انسخ|حط\s+بالحافظة|خزن\s+بالحافظة)(?:\s+لي)?\s+(?P<text>.+?)" + polite, raw) or \
+        re.match(r"^(?:please\s+)?copy\s+(?P<text>.+?)(?:\s+to\s+(?:the\s+)?clipboard)?(?:\s+please)?$", low)
+    if m_copy:
+        text = m_copy.group("text").strip()
+        # Screen-text extraction and file copying are different commands.
+        if text and "الشاشة" not in text and "screen" not in text.lower() and not text.startswith(("ملف", "مجلد", "النص من")):
+            return _route(UserIntent.CLIPBOARD, "set_clipboard", {"text": text})
+
+    # --- Open an explicit file / folder path ------------------------------
+    m_path = re.match(
+        r"^(?:ممكن\s+)?(?:افتح|شغل|روح|روّح)(?:\s+لي)?\s+(?:الملف|ملف|المجلد|مجلد|المسار)?\s*"
+        r"(?P<path>[A-Za-z]:[\\/].+?|~[\\/].+?|\\\\.+?)" + polite, raw) or \
+        re.match(r"^(?:please\s+)?(?:open)\s+(?:the\s+)?(?:file|folder)?\s*"
+                 r"(?P<path>[A-Za-z]:[\\/].+?|~[\\/].+?|\\\\.+?)(?:\s+please)?$", low)
+    if m_path:
+        return _route(UserIntent.OPEN_PATH, "open_path",
+                      {"path": m_path.group("path").strip().strip('"\'')})
+    m_named_file = re.match(
+        r"^(?:ممكن\s+)?(?:افتح)(?:\s+لي)?\s+(?:الملف|ملف)\s+(?P<name>\S+\.[A-Za-z0-9]{2,5})" + polite, raw)
+    if m_named_file:
+        return _route(UserIntent.OPEN_PATH, "open_path", {"path": m_named_file.group("name")})
+    if re.match(r"^(?:ممكن\s+)?(?:افتح)(?:\s+لي)?\s+(?:سلة\s+(?:المحذوفات|المهملات)|الريسايكل\s+بن)" + polite, raw):
+        return _route(UserIntent.APP_LAUNCH, "launch_application",
+                      {"app_name": "explorer", "path": "shell:RecycleBinFolder"})
+
+    # --- Volume / brightness with number words or "a little / a lot" -----
+    m_vol_word = re.match(
+        r"^(?:ممكن\s+)?(?:(?:خلي|حط|اضبط|ظبط)\s+)?(?:مستوى\s+)?الصوت\s+(?:على\s+|ل\s*)?"
+        r"(?P<lvl>\d+%?|عشرة|عشرين|ثلاثين|تلاتين|اربعين|أربعين|خمسين|ستين|سبعين|ثمانين|تمانين|تسعين|مية|ميه|مئة|النص|الربع|الثلث)"
+        + polite, raw)
+    if m_vol_word:
+        lvl = _level_value(m_vol_word.group("lvl"))
+        if lvl is not None:
+            return _route(UserIntent.VOLUME, "control_volume", {"action": "set", "level": lvl})
+    m_br_word = re.match(
+        r"^(?:ممكن\s+)?(?:(?:خلي|حط|اضبط|ظبط)\s+)?(?:السطوع|الاضاءة|الإضاءة|اضاءة\s+الشاشة)\s+(?:على\s+|ل\s*)?"
+        r"(?P<lvl>\d+%?|عشرة|عشرين|ثلاثين|تلاتين|اربعين|أربعين|خمسين|ستين|سبعين|ثمانين|تمانين|تسعين|مية|ميه|مئة|النص|الربع|الثلث)"
+        + polite, raw)
+    if m_br_word:
+        lvl = _level_value(m_br_word.group("lvl"))
+        if lvl is not None:
+            return _route(UserIntent.BRIGHTNESS, "control_brightness", {"action": "set", "level": lvl})
+    m_vol_step = re.match(
+        r"^(?:ممكن\s+)?(?P<dir>ارفع|علي|علّي|زيد|وطي|وطّي|اخفض|نزل|قصر)\s+الصوت\s+(?P<amt>شوي|شوية|قليل|كتير|كثير|عالآخر|للآخر)" + polite, raw)
+    if m_vol_step:
+        step = 5 if m_vol_step.group("amt") in ("شوي", "شوية", "قليل") else 25
+        action = "increase" if m_vol_step.group("dir") in ("ارفع", "علي", "علّي", "زيد") else "decrease"
+        return _route(UserIntent.VOLUME, "control_volume", {"action": action, "level": step})
+    if re.match(r"^(?:ممكن\s+)?(?:اسكت\s+الصوت|كتم|ميوت\s+الصوت)" + polite, raw):
+        return _route(UserIntent.VOLUME, "control_volume", {"action": "mute"})
+    if re.match(r"^(?:ممكن\s+)?(?:شيل\s+الكتم|فك\s+الكتم|الغي\s+الكتم)" + polite, raw):
+        return _route(UserIntent.VOLUME, "control_volume", {"action": "unmute"})
+
+    # --- Screenshot variants ----------------------------------------------
+    if re.match(r"^(?:ممكن\s+)?(?:خد|خذ|التقط|اعمل|صور|صوّر)(?:\s+لي)?\s+(?:سكرين\s*شوت|لقطة\s+(?:شاشة|للشاشة)|صورة\s+(?:للشاشة|الشاشة)|الشاشة)" + polite, raw) or \
+            re.match(r"^(?:ممكن\s+)?سكرين\s*شوت" + polite, raw):
+        return _route(UserIntent.SCREEN_CAPTURE, "capture_screen", {"target": "full"})
+
+    # --- Screen description variants ---------------------------------------
+    if re.match(r"^(?:ممكن\s+)?(?:اوصف\s+الشاشة|شو\s+شايف\s+(?:على\s+)?الشاشة|شوف\s+شو\s+على\s+الشاشة|"
+                r"شو\s+على\s+شاشتي|ايش\s+على\s+شاشتي|شو\s+في\s+قدامك\s+على\s+الشاشة)" + polite, raw):
+        return _route(UserIntent.VISION_ANALYSIS, "analyze_screen",
+                      {"query": raw, "target": "full"})
+
+    # --- Media variants -----------------------------------------------------
+    if re.match(r"^(?:ممكن\s+)?(?:شغل|شغّل)(?:\s+لي)?\s+(?:اغنية|أغنية|موسيقى|الموسيقى|مقطع|فيديو)" + polite, raw) or \
+            re.match(r"^(?:ممكن\s+)?(?:كمل|كمّل|استأنف)\s+(?:الاغنية|الأغنية|الموسيقى|المقطع|التشغيل)" + polite, raw):
+        return _route(UserIntent.MEDIA, "control_media", {"action": "play_pause"})
+    if re.match(r"^(?:ممكن\s+)?(?:الاغنية|الأغنية|المقطع)\s+(?:الجاية|الجاي|اللي\s+بعدها|اللي\s+بعده)" + polite, raw) or \
+            re.match(r"^(?:ممكن\s+)?(?:قدم|قدّم)\s+(?:الاغنية|الأغنية|المقطع)" + polite, raw):
+        return _route(UserIntent.MEDIA, "control_media", {"action": "next"})
+    if re.match(r"^(?:ممكن\s+)?(?:رجع|رجّع)\s+(?:الاغنية|الأغنية|المقطع)" + polite, raw):
+        return _route(UserIntent.MEDIA, "control_media", {"action": "previous"})
+
+    # --- Notes variants ------------------------------------------------------
+    m_note = re.match(
+        r"^(?:ممكن\s+)?(?:اكتب\s+ملحوظة|سجل\s+عندي|سجل\s+عندك|دون\s+عندك|تذكر\s+انو|تذكر\s+أنه|"
+        r"خلي\s+ببالك\s+انو)\s*[:\-]?\s*(?P<text>.+)$", raw)
+    if m_note:
+        return _route(UserIntent.NOTES, "manage_notes",
+                      {"action": "append", "text": m_note.group("text").strip()})
+
+    # --- Reminder with the duration anywhere in the sentence ---------------
+    if re.match(r"^(?:ممكن\s+)?(?:ذكرني|ذكّرني|نبهني|نبّهني)\b", raw):
+        from aegis_core.automation.reminder_manager import reminder_manager
+
+        normalized = raw
+        for word, digit in (("خمسة", "5"), ("خمس", "5"), ("عشرة", "10"), ("عشر", "10"),
+                            ("ربع", "15"), ("نص", "30"), ("دقايق", "دقائق"), ("ثواني", "ثوان")):
+            normalized = re.sub(rf"\b{word}\b", digit, normalized)
+        sec, title = reminder_manager.parse_relative_duration(normalized)
+        if sec > 0:
+            clean_title = re.sub(r"^(?:ممكن\s+)?(?:ذكرني|ذكّرني|نبهني|نبّهني)\s*", "", title).strip()
+            return _route(UserIntent.TIMER, "set_timer",
+                          {"duration_seconds": sec, "title": clean_title or title})
+        dt, title = reminder_manager.parse_absolute_time(raw)
+        if dt:
+            return _route(UserIntent.REMINDER, "set_reminder",
+                          {"target_time": raw, "title": title})
+
+    # --- Site-specific explicit search --------------------------------------
+    _site_search = {
+        "يوتيوب": "https://www.youtube.com/results?search_query={q}",
+        "جوجل": "https://www.google.com/search?q={q}",
+        "غوغل": "https://www.google.com/search?q={q}",
+        "ويكيبيديا": "https://ar.wikipedia.org/w/index.php?search={q}",
+        "امازون": "https://www.amazon.com/s?k={q}",
+        "أمازون": "https://www.amazon.com/s?k={q}",
+        "جيت هاب": "https://github.com/search?q={q}",
+        "ريديت": "https://www.reddit.com/search/?q={q}",
+    }
+    m_site_search = re.match(
+        r"^(?:ممكن\s+)?(?:ابحث|دور|دوّر|فتش)(?:\s+لي)?\s+(?:في|على)\s+(?P<site>يوتيوب|جوجل|غوغل|ويكيبيديا|امازون|أمازون|جيت\s+هاب|ريديت)"
+        r"\s+عن\s+(?P<q>.+?)" + polite, raw) or re.match(
+        r"^(?:ممكن\s+)?(?:ابحث|دور|دوّر|فتش)(?:\s+لي)?\s+عن\s+(?P<q>.+?)\s+(?:في|على)\s+"
+        r"(?P<site>يوتيوب|جوجل|غوغل|ويكيبيديا|امازون|أمازون|جيت\s+هاب|ريديت)" + polite, raw)
+    if m_site_search:
+        import urllib.parse
+
+        site = re.sub(r"\s+", " ", m_site_search.group("site").strip())
+        url = _site_search[site].format(q=urllib.parse.quote_plus(m_site_search.group("q").strip()))
+        return _route(UserIntent.OPEN_URL, "open_url", {"url": url, "browser": ""})
+
+    return None
+
+
 class IntentRouter:
     """Fast, zero-latency natural language intent classifier supporting English & Arabic."""
 
@@ -308,7 +688,7 @@ class IntentRouter:
         ),
         r"^(?:start\s+up|open\s+up)\s+(?P<app>.+?)(?:\s+please)?$",
         (
-            r"^(?:ممكن\s+)?(?:افتح|شغل|شغلي|افتحلي|ابدأ)(?:\s+لي)?\s+"
+            r"^(?:ممكن\s+)?(?:افتح|شغل|شغّل|شغلي|افتحلي|ابدأ|إفتح)(?:\s+لي)?\s+"
             r"(?:برنامج|تطبيق|متصفح)?\s*(?P<app>.+?)(?:\s+لو\s+سمحت|\s+من\s+فضلك)?$"
         ),
     ]
@@ -521,7 +901,7 @@ class IntentRouter:
         Classifies input text and returns a tool call dictionary if an actionable
         local intent is detected, or None for general conversation.
         """
-        raw = text.strip().strip(".!؟?،,")
+        raw = text.strip().strip(".!؟?،,").translate(_ARABIC_DIGITS)
         low = raw.lower()
         norm_raw = normalize_spoken_arabic_text(raw)
 
@@ -564,6 +944,12 @@ class IntentRouter:
             path = _os.path.join(_os.path.expanduser("~"), folder)
             return {"intent": UserIntent.APP_LAUNCH, "name": "launch_application",
                     "arguments": {"app_name": "explorer", "path": path}}
+
+        # 0.0.5 v2.0.0 wide natural commands (settings/power/dangerous/
+        # datetime/weather/clipboard/paths/number-words/...).
+        v200 = _route_v200(raw, low)
+        if v200 is not None:
+            return v200
 
         # 0. First-Class Web / URL Opening (Arabic & English)
         # 0.1 Arabic Compound Browser-First (e.g. "افتح المتصفح و افتح كود التطور")
@@ -1178,13 +1564,36 @@ class IntentRouter:
                         "arguments": {"title_query": app},
                     }
 
+        # 7.5 Generic known-website opening: "روح على ريديت", "افتح انستا",
+        # "وديني على جيت هاب". Only names that resolve to a known site are
+        # taken here; anything else falls through to app launching, and an
+        # unknown site name is never converted into a Google search.
+        m_known_site = re.match(
+            r"^(?:ممكن\s+)?(?:افتح|شغل|شغّل|روح|روّح|اذهب|وديني|خدني|انتقل)(?:\s+لي)?\s+"
+            r"(?:على\s+|الى\s+|إلى\s+|لـ\s*)?(?P<target>.+?)"
+            r"(?:\s+لو\s+سمحت|\s+من\s+فضلك)?$",
+            norm_raw,
+        ) or re.match(
+            r"^(?:please\s+)?(?:open|go\s+to|visit|launch)\s+(?:the\s+)?(?P<target>[a-z0-9 .\-]+?)(?:\s+please)?$",
+            low,
+        )
+        if m_known_site and not re.search(r"(?:تطبيق|برنامج)\s", raw):
+            known_url = resolve_url_name(m_known_site.group("target").strip())
+            if known_url:
+                return {
+                    "intent": UserIntent.OPEN_URL,
+                    "name": "open_url",
+                    "arguments": {"url": known_url, "browser": ""},
+                }
+
         # 8. App Launching (Bilingual)
         for pat in cls.APP_LAUNCH_PATTERNS:
             m = re.match(pat, low) or re.match(pat, raw)
             if m:
                 app = m.group("app").strip()
                 # 1. Check if user asked to open a known website or web app (e.g. "افتح امازون", "افتح كانفا")
-                known_url = resolve_url_name(app)
+                #    An explicit "تطبيق/برنامج X" means the installed app.
+                known_url = None if re.search(r"(?:تطبيق|برنامج)\s", raw) else resolve_url_name(app)
                 if known_url:
                     return {
                         "intent": UserIntent.OPEN_URL,
@@ -1218,11 +1627,12 @@ class IntentRouter:
             m = re.match(pat, low) or re.match(pat, raw)
             if m:
                 app = m.group("app").strip()
-                translated_app = ARABIC_APP_TRANSLATIONS.get(app, app)
+                translated_app = resolve_app_name(app)
                 return {
                     "intent": UserIntent.APP_CLOSE,
                     "name": "close_application",
                     "arguments": {"process_name": translated_app},
+                    "requires_confirmation": True,
                 }
 
         # 10. System Queries (Bilingual)

@@ -30,7 +30,7 @@ class VolumeManager:
         """Returns current master volume percentage and mute status."""
         endpoint = cls._get_endpoint()
         if not endpoint:
-            return {"success": False, "error": "Audio endpoint not accessible", "level": 0, "is_muted": False}
+            return {"success": False, "error": "ما قدرت أوصل لجهاز الصوت على هذا الجهاز.", "level": 0, "is_muted": False}
 
         try:
             scalar = endpoint.GetMasterVolumeLevelScalar()
@@ -40,17 +40,18 @@ class VolumeManager:
                 "success": True,
                 "level": level,
                 "is_muted": is_muted,
+                "message": f"مستوى الصوت {level}%" + (" (مكتوم)." if is_muted else "."),
             }
         except Exception as exc:
             logger.error("Error reading volume: %s", exc)
-            return {"success": False, "error": str(exc), "level": 0, "is_muted": False}
+            return {"success": False, "error": "ما قدرت أقرأ مستوى الصوت.", "level": 0, "is_muted": False}
 
     @classmethod
     def set_volume(cls, level_percent: int) -> Dict[str, Any]:
         """Sets master volume to a percentage between 0 and 100."""
         endpoint = cls._get_endpoint()
         if not endpoint:
-            return {"success": False, "error": "Audio endpoint not accessible"}
+            return {"success": False, "error": "ما قدرت أوصل لجهاز الصوت على هذا الجهاز."}
 
         clamped = max(0, min(100, level_percent))
         scalar = clamped / 100.0
@@ -65,31 +66,32 @@ class VolumeManager:
             return {
                 "success": True,
                 "level": clamped,
-                "message": f"Volume set to {clamped}%.",
+                "message": f"تم ضبط مستوى الصوت على {clamped}%.",
             }
         except Exception as exc:
             logger.error("Failed to set volume to %d%%: %s", clamped, exc)
-            return {"success": False, "error": str(exc)}
+            return {"success": False, "error": "ما قدرت أضبط مستوى الصوت."}
 
     @classmethod
     def set_mute(cls, mute: bool) -> Dict[str, Any]:
         """Mutes or unmutes master audio output."""
         endpoint = cls._get_endpoint()
         if not endpoint:
-            return {"success": False, "error": "Audio endpoint not accessible"}
+            return {"success": False, "error": "ما قدرت أوصل لجهاز الصوت على هذا الجهاز."}
 
         try:
             endpoint.SetMute(1 if mute else 0, None)
             action = "muted" if mute else "unmuted"
+            message = "تم كتم الصوت." if mute else "تم إلغاء كتم الصوت."
             logger.info("Master audio %s.", action)
             return {
                 "success": True,
                 "is_muted": mute,
-                "message": f"Audio {action}.",
+                "message": message,
             }
         except Exception as exc:
             logger.error("Failed setting mute state: %s", exc)
-            return {"success": False, "error": str(exc)}
+            return {"success": False, "error": "ما قدرت أغيّر حالة كتم الصوت."}
 
     @classmethod
     def adjust_volume(cls, delta: int) -> Dict[str, Any]:
@@ -98,6 +100,19 @@ class VolumeManager:
         current = status.get("level", 50)
         target = current + delta
         return cls.set_volume(target)
+
+    # Aliases: system_tools.VolumeControlTool calls these names.
+    @classmethod
+    def mute(cls) -> Dict[str, Any]:
+        return cls.set_mute(True)
+
+    @classmethod
+    def unmute(cls) -> Dict[str, Any]:
+        return cls.set_mute(False)
+
+    @classmethod
+    def change_volume(cls, step: int = 10) -> Dict[str, Any]:
+        return cls.adjust_volume(step)
 
 
 # Global volume manager singleton

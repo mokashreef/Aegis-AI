@@ -27,8 +27,10 @@ class MediaManager:
     def _send_media_key(cls, vk_code: int) -> bool:
         """Sends a hardware key-down and key-up event using Windows user32.dll."""
         if platform.system() != "Windows":
-            logger.debug("Media keys simulated on non-Windows platform (VK: 0x%X).", vk_code)
-            return True
+            # Not actually sent: callers on Windows are unaffected, and
+            # tests mock this method. Never claim a key was pressed here.
+            logger.debug("Media keys unavailable on non-Windows platform (VK: 0x%X).", vk_code)
+            return False
 
         try:
             import ctypes
@@ -52,7 +54,7 @@ class MediaManager:
         return {
             "success": ok,
             "action": "play_pause",
-            "message": "تم تشغيل / إيقاف الوسائط مؤقتاً (Play/Pause).",
+            "message": "تم إرسال أمر التشغيل/الإيقاف المؤقت." if ok else "ما قدرت أتحكم بالوسائط على هذا الجهاز.",
         }
 
     @classmethod
@@ -63,7 +65,7 @@ class MediaManager:
         return {
             "success": ok,
             "action": "next",
-            "message": "تم الانتقال إلى المقطع التالي ⏭️.",
+            "message": "تم الانتقال إلى المقطع التالي." if ok else "ما قدرت أتحكم بالوسائط على هذا الجهاز.",
         }
 
     @classmethod
@@ -74,7 +76,7 @@ class MediaManager:
         return {
             "success": ok,
             "action": "previous",
-            "message": "تم الرجوع إلى المقطع السابق ⏮️.",
+            "message": "تم الرجوع إلى المقطع السابق." if ok else "ما قدرت أتحكم بالوسائط على هذا الجهاز.",
         }
 
     @classmethod
@@ -85,7 +87,7 @@ class MediaManager:
         return {
             "success": ok,
             "action": "stop",
-            "message": "تم إيقاف تشغيل الوسائط ⏹️.",
+            "message": "تم إيقاف تشغيل الوسائط." if ok else "ما قدرت أتحكم بالوسائط على هذا الجهاز.",
         }
 
     @classmethod
@@ -103,7 +105,7 @@ class MediaManager:
         else:
             return {
                 "success": False,
-                "error": f"Unknown media action '{action}'. Supported: play_pause, next, previous, stop.",
+                "error": "أمر وسائط غير معروف. المتاح: تشغيل/إيقاف مؤقت، التالي، السابق، إيقاف.",
             }
 
 

@@ -11,13 +11,70 @@ export interface ChatMessage {
     name: string;
     arguments: Record<string, unknown>;
   }>;
+  /** True while tokens are still streaming into this bubble. */
+  streaming?: boolean;
+  /** True when the user cancelled this reply mid-stream. */
+  cancelled?: boolean;
+  /** True for an honest error bubble from the core. */
+  isError?: boolean;
+  latencyMs?: number;
+  firstTokenMs?: number;
 }
 
 export interface ToolActivity {
+  id: string;
   toolName: string;
   arguments: Record<string, unknown>;
-  status: "pending" | "success" | "error" | "requires_confirmation";
-  result?: Record<string, unknown>;
+  status: "pending" | "success" | "error" | "requires_confirmation" | "cancelled";
+  result?: {
+    success?: boolean;
+    message?: string;
+    error?: string;
+    [key: string]: unknown;
+  };
+}
+
+/** Live agent state pushed by the core over the WebSocket. */
+export type AgentState = "idle" | "listening" | "thinking" | "executing" | "speaking";
+
+export interface AgentStatus {
+  state: AgentState;
+  labelAr?: string;
+  labelEn?: string;
+}
+
+export interface ConfirmationRequest {
+  toolName: string;
+  arguments: Record<string, unknown>;
+  messageAr?: string;
+  messageEn?: string;
+}
+
+/** GET /api/voice/status (v2 contract). */
+export interface VoiceServiceStatus {
+  stt: { available: boolean; engine?: string; model?: string; reason?: string };
+  tts: { available: boolean; engine?: string; reason?: string };
+  wakeword: { available: boolean; reason?: string };
+}
+
+/** GET /api/onboarding/status (v2 contract). */
+export interface OnboardingStatus {
+  provider?: string;
+  ollama_available: boolean;
+  ollama_models: string[];
+  stt_available: boolean;
+  tts_available: boolean;
+  wakeword_available: boolean;
+  hints_ar: string[];
+  hints_en: string[];
+}
+
+/** One row from GET /api/memory/search. */
+export interface MemoryItem {
+  id: string | number;
+  role: string;
+  content: string;
+  created_at?: string;
 }
 
 export interface SystemTelemetry {

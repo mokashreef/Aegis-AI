@@ -35,6 +35,19 @@ from aegis_core.automation.system_tools import (
     SetClipboardTool,
     SnapWindowTool,
     VolumeControlTool,
+    ExtractScreenTextTool,
+    MoveWindowMonitorTool,
+    ListMonitorsTool,
+    ManageVirtualDesktopTool,
+    OpenSettingsTool,
+    PowerActionTool,
+    DeletePathTool,
+    DangerousActionTool,
+    DateTimeTool,
+    WeatherTool,
+    OpenPathTool,
+    ClipboardActionTool,
+    CONFIRMATION_REQUIRED_TOOLS,
 )
 from aegis_core.automation.volume_manager import VolumeManager, volume_manager
 from aegis_core.automation.window_manager import WindowManager
@@ -82,6 +95,19 @@ __all__ = [
     "QuickNotesTool",
     "GetSystemTelemetryTool",
     "OpenUrlTool",
+    "ExtractScreenTextTool",
+    "MoveWindowMonitorTool",
+    "ListMonitorsTool",
+    "ManageVirtualDesktopTool",
+    "OpenSettingsTool",
+    "PowerActionTool",
+    "DeletePathTool",
+    "DangerousActionTool",
+    "DateTimeTool",
+    "WeatherTool",
+    "OpenPathTool",
+    "ClipboardActionTool",
+    "CONFIRMATION_REQUIRED_TOOLS",
     "register_default_tools",
 ]
 
@@ -116,6 +142,18 @@ def register_default_tools(registry=None) -> None:
         ControlMediaTool(),
         QuickNotesTool(),
         GetSystemTelemetryTool(),
+        ExtractScreenTextTool(),
+        MoveWindowMonitorTool(),
+        ListMonitorsTool(),
+        ManageVirtualDesktopTool(),
+        OpenSettingsTool(),
+        PowerActionTool(),
+        DeletePathTool(),
+        DangerousActionTool(),
+        DateTimeTool(),
+        WeatherTool(),
+        OpenPathTool(),
+        ClipboardActionTool(),
     ]
     for t in tools:
         if not registry.get(t.name):

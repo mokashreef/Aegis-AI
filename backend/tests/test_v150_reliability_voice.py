@@ -25,13 +25,13 @@ def test_requested_voice_never_overrides_text_language():
 
 
 def test_edge_tts_ships_in_light_core():
-    req = (ROOT / "backend" / "requirements.txt").read_text()
+    req = (ROOT / "backend" / "requirements.txt").read_text(encoding="utf-8")
     assert "edge-tts" in req
-    sidecar = (ROOT / "scripts" / "build_sidecar.py").read_text()
+    sidecar = (ROOT / "scripts" / "build_sidecar.py").read_text(encoding="utf-8")
     assert '"--exclude-module",\n        "edge_tts"' not in sidecar
 
 
 def test_supervisor_replaces_stale_core_and_retries():
-    lib = (ROOT / "apps/desktop-ui/src-tauri/src/lib.rs").read_text()
+    lib = (ROOT / "apps/desktop-ui/src-tauri/src/lib.rs").read_text(encoding="utf-8")
     assert "kill_stale_core" in lib
     assert "child.is_none() && !core_healthy" in lib

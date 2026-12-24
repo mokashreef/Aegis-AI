@@ -13,10 +13,16 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #0b0f19;
+  /* Transparent so the floating glass card can round its corners over the
+     desktop (Tauri/pywebview shells); the card itself carries the surface. */
+  background: transparent;
   color: #f1f5f9;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  user-select: none;
+  font-family:
+    "Segoe UI", "Noto Kufi Arabic", "IBM Plex Sans Arabic", "Noto Sans Arabic",
+    Tahoma, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 #root {
@@ -26,20 +32,125 @@ body {
   flex-direction: column;
 }
 
-/* Native dark surface */
+/* Floating glass overlay surface */
+.aegis-glass {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(56, 189, 248, 0.09), transparent 55%),
+    linear-gradient(180deg, rgba(15, 23, 42, 0.92), rgba(9, 13, 22, 0.95));
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  border: 1px solid rgba(148, 197, 255, 0.14);
+  box-shadow:
+    0 24px 60px rgba(2, 6, 17, 0.55),
+    0 4px 18px rgba(2, 6, 17, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
 .glass-panel {
-  background: #0f172a;
+  background: rgba(15, 23, 42, 0.85);
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .glass-card {
-  background: #1e293b;
+  background: rgba(30, 41, 59, 0.85);
   border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* Entrance for bubbles, cards and panels */
+@keyframes aegis-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.aegis-rise {
+  animation: aegis-rise 0.28s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+/* Pulsing status dot with expanding ring */
+@keyframes aegis-dot-ring {
+  0% {
+    box-shadow: 0 0 0 0 currentColor;
+    opacity: 1;
+  }
+  70% {
+    box-shadow: 0 0 0 7px transparent;
+    opacity: 0.85;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    opacity: 1;
+  }
+}
+.aegis-dot-pulse {
+  animation: aegis-dot-ring 1.6s ease-out infinite;
+}
+
+/* Voice waveform bars (when no live level drives them) */
+@keyframes aegis-wave {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.aegis-wave-bar {
+  transform-origin: center;
+  animation: aegis-wave 0.9s ease-in-out infinite;
+}
+
+/* Streaming typing caret */
+@keyframes aegis-caret {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  50%,
+  95% {
+    opacity: 0;
+  }
+}
+.aegis-caret {
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-inline-start: 3px;
+  vertical-align: text-bottom;
+  border-radius: 2px;
+  background: #38bdf8;
+  animation: aegis-caret 0.9s step-end infinite;
+}
+
+/* Thinking shimmer line */
+@keyframes aegis-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+.aegis-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(56, 189, 248, 0) 0%,
+    rgba(56, 189, 248, 0.55) 50%,
+    rgba(56, 189, 248, 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: aegis-shimmer 1.4s linear infinite;
 }
 
 /* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -52,38 +163,15 @@ body {
   background: rgba(255, 255, 255, 0.25);
 }
 
-/* OLED Black Theme Support (Pure pitch black for zero battery drain & extreme contrast) */
+/* OLED black theme */
 .theme-oled {
   color-scheme: dark;
-  background-color: #000000 !important;
   color: #ffffff !important;
 }
-.theme-oled .bg-\[\#0b0f19\] {
-  background-color: #000000 !important;
-}
-.theme-oled .bg-\[\#0f172a\] {
-  background-color: #040404 !important;
-  border-color: rgba(255, 255, 255, 0.16) !important;
-}
-.theme-oled .border-slate-800,
-.theme-oled .border-slate-800\/80,
-.theme-oled .border-slate-700\/60 {
-  border-color: rgba(255, 255, 255, 0.14) !important;
-}
-.theme-oled .bg-slate-800,
-.theme-oled .bg-slate-800\/50,
-.theme-oled .bg-slate-800\/60,
-.theme-oled .bg-slate-800\/70,
-.theme-oled .bg-slate-800\/80 {
-  background-color: #0a0a0a !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-  color: #ffffff !important;
-}
-.theme-oled .bg-slate-900\/60,
-.theme-oled .bg-slate-900\/80,
-.theme-oled .bg-slate-950\/40 {
-  background-color: #000000 !important;
-  border-color: rgba(255, 255, 255, 0.16) !important;
+.theme-oled.aegis-glass,
+.theme-oled .aegis-glass {
+  background: #000000;
+  border-color: rgba(255, 255, 255, 0.16);
 }
 .theme-oled .glass-panel {
   background: #000000 !important;
@@ -93,27 +181,23 @@ body {
   background: #080808 !important;
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
 }
-.theme-oled input {
-  background-color: #000000 !important;
-  color: #ffffff !important;
-}
 
-/* Light mode theme support */
+/* Light theme */
 .theme-light {
   color-scheme: light;
-  background-color: #f8fafc !important;
   color: #0f172a !important;
 }
-.theme-light .bg-\[\#0b0f19\] {
-  background-color: #f8fafc !important;
+.theme-light.aegis-glass,
+.theme-light .aegis-glass {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(56, 189, 248, 0.14), transparent 55%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(241, 245, 249, 0.96));
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow:
+    0 24px 60px rgba(15, 23, 42, 0.22),
+    0 4px 18px rgba(15, 23, 42, 0.14);
 }
-.theme-light .bg-\[\#0f172a\] {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
-}
-.theme-light .border-slate-800 {
-  border-color: #e2e8f0 !important;
-}
+.theme-light .text-slate-50,
 .theme-light .text-slate-100 {
   color: #0f172a !important;
 }
@@ -126,20 +210,23 @@ body {
 .theme-light .text-slate-400 {
   color: #64748b !important;
 }
-.theme-light .bg-slate-800,
-.theme-light .bg-slate-800\/50,
-.theme-light .bg-slate-800\/60,
-.theme-light .bg-slate-800\/70,
-.theme-light .bg-slate-800\/80 {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
-  color: #1e293b !important;
-}
-.theme-light .bg-slate-900\/60 {
-  background-color: #f1f5f9 !important;
-  border-color: #e2e8f0 !important;
-}
 .theme-light input {
   color: #0f172a !important;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .aegis-rise,
+  .aegis-dot-pulse,
+  .aegis-wave-bar,
+  .aegis-caret,
+  .aegis-shimmer {
+    animation: none;
+  }
+}
+
+.aegis-no-scrollbar {
+  scrollbar-width: none;
+}
+.aegis-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

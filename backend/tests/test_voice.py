@@ -80,8 +80,9 @@ async def test_voice_api_endpoints():
 
         # 4. Transcribe API
         with patch(
-            "aegis_core.voice.pipeline.voice_controller.transcribe_audio_file",
-            new=AsyncMock(return_value="open notepad"),
+            "aegis_core.voice.pipeline.voice_controller.transcribe_audio_file_detailed",
+            new=AsyncMock(return_value={"text": "open notepad", "language": "en",
+                                        "language_probability": 0.99, "duration": 1.2}),
         ):
             files = {"file": ("test.webm", b"fake-audio-payload", "audio/webm")}
             trans_res = await client.post("/api/voice/transcribe", files=files)
@@ -89,4 +90,5 @@ async def test_voice_api_endpoints():
             data = trans_res.json()
             assert data["success"] is True
             assert data["text"] == "open notepad"
+            assert data["language"] == "en"
 

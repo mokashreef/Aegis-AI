@@ -2,7 +2,7 @@ import { CompanionOverlay } from "./components/CompanionOverlay";
 
 export function App() {
   return (
-    <div className="w-full h-full flex flex-col bg-[#0b0f19] text-slate-100 overflow-hidden select-none">
+    <div className="w-full h-full flex flex-col bg-transparent text-slate-100 overflow-hidden">
       <CompanionOverlay />
     </div>
   );

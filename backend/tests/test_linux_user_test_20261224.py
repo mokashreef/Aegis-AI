@@ -88,8 +88,14 @@ def test_no_proxy_sanitizer_drops_ipv6_entries(monkeypatch):
     monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1,::1,[::1],fd00::1,.example.com")
     monkeypatch.setenv("no_proxy", "localhost,[fd00::2]")
     _sanitize_no_proxy_env()
-    assert os.environ["NO_PROXY"] == "localhost,127.0.0.1,.example.com"
-    assert os.environ["no_proxy"] == "localhost"
+    if os.name == "nt":
+        # Windows env vars are case-insensitive: NO_PROXY and no_proxy are
+        # the same variable, so the second setenv overwrote the first.
+        assert os.environ["NO_PROXY"] == "localhost"
+        assert os.environ["no_proxy"] == "localhost"
+    else:
+        assert os.environ["NO_PROXY"] == "localhost,127.0.0.1,.example.com"
+        assert os.environ["no_proxy"] == "localhost"
     # The actual crash site: constructing a client must now succeed.
     import httpx
 

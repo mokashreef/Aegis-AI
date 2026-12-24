@@ -7,6 +7,7 @@ is no vision-model guessing here. If the screenshot fails, the answer is
 an honest «ما قدرت أقرأ الشاشة» with no invented description at all.
 """
 
+import re
 import time
 from typing import Any, Dict, List
 
@@ -33,16 +34,71 @@ def _app_name_from_title(title: str) -> str:
     return ""
 
 
+# Aegis's own overlay text must never be reported back as "screen content".
+_AEGIS_UI_PHRASES = (
+    "aegis", "أنا مرحبا", "جاهز", "متصل", "شاهين", "شو على شاشتي",
+    "لقطة شاشة", "اقرأ الحافظة", "مؤقت", "اسأل", "النواة", "جارٍ تجهيز",
+)
+_WORD_RE = re.compile(r"[\w\u0600-\u06FF]+", re.UNICODE)
+
+
+def _is_meaningful_line(text: str) -> bool:
+    """Reject OCR shards: symbols, single letters, digit scraps, UI chrome."""
+    lowered = text.lower()
+    if any(phrase in lowered for phrase in _AEGIS_UI_PHRASES):
+        return False
+    words = _WORD_RE.findall(text)
+    letters = [w for w in words if any(ch.isalpha() for ch in w)]
+    if not letters:
+        return False
+    # A real line has either 2+ words or one substantial word.
+    if len(letters) == 1 and len(letters[0]) < 5:
+        return False
+    alpha_chars = sum(ch.isalpha() for ch in text)
+    if alpha_chars < max(4, len(text) * 0.45):
+        return False
+    # Mostly single-letter fragments = garbled OCR, not content.
+    if sum(1 for w in letters if len(w) <= 2) > len(letters) / 2:
+        return False
+    return True
+
+
+def clean_ocr_lines(lines: List[str]) -> List[str]:
+    """Filter/dedupe OCR lines so raw garbled text never reaches the user."""
+    cleaned: List[str] = []
+    seen = set()
+    for line in lines or []:
+        text = " ".join(str(line).split()).strip(" \t•·-–—|><«»")
+        if not text or not _is_meaningful_line(text):
+            continue
+        if len(text) > MAX_LINE_CHARS:
+            text = text[:MAX_LINE_CHARS].rstrip() + "…"
+        key = re.sub(r"\s+", "", text.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(text)
+        if len(cleaned) >= MAX_OCR_LINES:
+            break
+    return cleaned
+
+
 def build_summary(title: str, lines: List[str]) -> str:
-    """Short structured Arabic summary from evidence only."""
-    app = _app_name_from_title(title) if title else ""
+    """Short natural Arabic summary from cleaned evidence only."""
+    highlights = clean_ocr_lines(lines)[:MAX_SUMMARY_LINES]
     parts: List[str] = []
     if title:
-        parts.append(f"النافذة النشطة: «{title}»" + (f" (التطبيق: {app})" if app else "") + ".")
-    highlights = [ln for ln in lines if ln.strip()][:MAX_SUMMARY_LINES]
+        app = _app_name_from_title(title)
+        if app and app.lower() not in title.lower().split(" - ")[0]:
+            parts.append(f"أنت على نافذة «{title}» في تطبيق {app}.")
+        else:
+            parts.append(f"أنت على نافذة «{title}».")
     if highlights:
-        parts.append("أبرز ما يظهر على الشاشة:\n" + "\n".join(f"• {ln}" for ln in highlights))
-    return "\n".join(parts)
+        joined = "، ".join(f"«{ln}»" for ln in highlights[:3])
+        parts.append(f"أوضح محتوى ظاهر: {joined}.")
+    elif title:
+        parts.append("النص الظاهر غير مقروء بوضوح كافٍ لتلخيصه بثقة، فما رح أخمّن.")
+    return " ".join(parts)
 
 
 def _active_window_title() -> str:
@@ -56,19 +112,7 @@ def _active_window_title() -> str:
 
 
 def _clean_lines(lines: List[str]) -> List[str]:
-    cleaned: List[str] = []
-    for line in lines or []:
-        text = " ".join(str(line).split()).strip()
-        if not text:
-            continue
-        if len(text) > MAX_LINE_CHARS:
-            text = text[:MAX_LINE_CHARS].rstrip() + "…"
-        if cleaned and cleaned[-1] == text:
-            continue
-        cleaned.append(text)
-        if len(cleaned) >= MAX_OCR_LINES:
-            break
-    return cleaned
+    return clean_ocr_lines(lines)
 
 
 async def describe_screen(query: str = "", target: str = "full") -> Dict[str, Any]:

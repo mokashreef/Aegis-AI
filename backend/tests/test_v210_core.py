@@ -77,10 +77,9 @@ def test_screen_summary_structured_and_grounded():
         "تقرير المبيعات - Microsoft Excel",
         ["الإجمالي 5000", "الشهر الحالي", "x" * 10, "a", "b", "c", "d"],
     )
-    assert "النافذة النشطة" in summary
     assert "Microsoft Excel" in summary
-    assert "أبرز ما يظهر" in summary
-    assert summary.count("•") == 5  # capped highlights
+    assert "أوضح محتوى ظاهر" in summary
+    assert "•" not in summary  # natural prose, no bullet dump
     assert build_summary("", []) == ""
 
 
@@ -280,3 +279,25 @@ def test_recommended_model_endpoint():
         assert "عربي" in data["recommended"]["why_ar"]
         status = client.get("/api/models/recommended/pull/status").json()
         assert status["model"] == "qwen2.5:1.5b"
+
+
+def test_screen_summary_filters_garbled_ocr_and_own_ui():
+    """Regression (Mohammad screenshot): raw OCR dump must never reach user."""
+    from aegis_core.automation.screen_describe import build_summary, clean_ocr_lines
+
+    garbled = ["><", "م ٣", "English XA", "ه", "Aegis أنا مرحبا", "جاهز",
+               "شاهين", "متصل", "المجدولة م", "بتيليجرام محمد رسائل",
+               "الكبيرة للمباريات المباشرة كود كورة ة", "عالية وصول مز مهمه. قيقة"]
+    cleaned = clean_ocr_lines(garbled)
+    assert "><" not in cleaned and "ه" not in cleaned
+    assert not any("Aegis" in ln or "شاهين" in ln or "متصل" in ln for ln in cleaned)
+    summary = build_summary("Aegis AI", garbled)
+    assert "•" not in summary and "><" not in summary
+    assert "النافذة النشطة:" not in summary
+
+
+def test_screen_summary_honest_when_unreadable():
+    from aegis_core.automation.screen_describe import build_summary
+
+    summary = build_summary("Chrome", ["><", "ه", "٣", "x"])
+    assert "غير مقروء" in summary and "•" not in summary

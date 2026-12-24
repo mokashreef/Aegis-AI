@@ -1,0 +1,253 @@
+name: Windows user test (published installer)
+
+# Real-Windows acceptance pass against the PUBLISHED release installer,
+# the same way a user gets it: download, verify checksum, silent NSIS
+# install, launch, exercise user paths through the core API the UI calls,
+# check for stray terminal windows and an orphaned core, then uninstall.
+# A green build alone never counts as working; this job is the proof leg
+# before a human verdict on a real machine.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published release version to test (without the v prefix)"
+        required: true
+        default: "2.2.1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-user-test
+  cancel-in-progress: false
+
+jobs:
+  windows-user-test:
+    name: Install and use the published Windows build
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Prepare results folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path results | Out-Null
+          "version=${{ inputs.version }}" | Out-File results/meta.txt
+          "runner=$env:RUNNER_OS $env:ImageOS" | Out-File -Append results/meta.txt
+
+      - name: Download published installer and checksums
+        shell: pwsh
+        run: |
+          $v = "${{ inputs.version }}"
+          $base = "https://github.com/mokashreef/Aegis-AI/releases/download/v$v"
+          $exe = "AegisAI_${v}_x64-setup.exe"
+          Invoke-WebRequest "$base/$exe" -OutFile "results/$exe"
+          Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile "results/SHA256SUMS.txt"
+          $line = Get-Content results/SHA256SUMS.txt | Where-Object { $_ -match [regex]::Escape($exe) }
+          if (-not $line) { throw "SHA256SUMS.txt has no entry for $exe" }
+          $expected = ($line -split '\s+')[0].ToLower()
+          $actual = (Get-FileHash "results/$exe" -Algorithm SHA256).Hash.ToLower()
+          "expected=$expected" | Out-File -Append results/meta.txt
+          "actual=$actual" | Out-File -Append results/meta.txt
+          if ($expected -ne $actual) { throw "SHA256 mismatch for $exe" }
+          Write-Host "SHA256 verified for $exe"
+
+      - name: Silent NSIS install
+        shell: pwsh
+        run: |
+          $v = "${{ inputs.version }}"
+          $exe = (Resolve-Path "results/AegisAI_${v}_x64-setup.exe").Path
+          $p = Start-Process $exe -ArgumentList '/S' -Wait -PassThru
+          "installer_exit=$($p.ExitCode)" | Out-File -Append results/meta.txt
+          if ($p.ExitCode -ne 0) { throw "Installer exited $($p.ExitCode)" }
+          $candidates = @(
+            "$env:LOCALAPPDATA\AegisAI\aegis-ai.exe",
+            "$env:LOCALAPPDATA\Programs\AegisAI\aegis-ai.exe",
+            "$env:ProgramFiles\AegisAI\aegis-ai.exe"
+          )
+          $app = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $app) {
+            Get-ChildItem "$env:LOCALAPPDATA" -Recurse -Filter 'aegis-ai.exe' -ErrorAction SilentlyContinue |
+              Select-Object -First 5 -ExpandProperty FullName | Out-File results/install-search.txt
+            throw "aegis-ai.exe not found after install"
+          }
+          "app=$app" | Out-File -Append results/meta.txt
+          "APP_EXE=$app" | Out-File -Append $env:GITHUB_ENV
+          Get-ChildItem (Split-Path $app) | Select-Object Name,Length |
+            Format-Table | Out-File results/install-dir.txt
+
+      - name: Launch app and wait for core health
+        shell: pwsh
+        run: |
+          Start-Process $env:APP_EXE
+          $deadline = (Get-Date).AddSeconds(120)
+          $health = $null
+          while ((Get-Date) -lt $deadline) {
+            try {
+              $health = Invoke-RestMethod 'http://127.0.0.1:8420/api/health' -TimeoutSec 5
+              break
+            } catch { Start-Sleep -Seconds 2 }
+          }
+          if (-not $health) { throw "Core health never answered on 127.0.0.1:8420" }
+          $health | ConvertTo-Json -Depth 6 | Out-File results/health.json
+          Write-Host "Health: $($health | ConvertTo-Json -Compress)"
+          if ($health.version -ne "${{ inputs.version }}") {
+            throw "Health version $($health.version) != ${{ inputs.version }}"
+          }
+          Get-Process | Where-Object { $_.ProcessName -match 'aegis' } |
+            Select-Object Id,ProcessName,MainWindowTitle |
+            Format-Table | Out-File results/processes-after-launch.txt
+
+      - name: Exercise user paths through the core API
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $results = @()
+          function Ask([string]$name, [string]$prompt) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            try {
+              $body = @{ prompt = $prompt } | ConvertTo-Json
+              $r = Invoke-RestMethod 'http://127.0.0.1:8420/api/chat' -Method Post `
+                -ContentType 'application/json; charset=utf-8' `
+                -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 90
+              $sw.Stop()
+              $text = "$($r.content)"
+              $ok = $text.Trim().Length -gt 0 -and $text -notmatch 'local_direct|WinError|Traceback|\{"status":'
+              $script:results += [pscustomobject]@{
+                name = $name; prompt = $prompt; ok = $ok
+                latency_ms = [int]$sw.ElapsedMilliseconds; reply = $text
+              }
+              Write-Host "[$name] ok=$ok $($sw.ElapsedMilliseconds)ms :: $text"
+            } catch {
+              $sw.Stop()
+              $script:results += [pscustomobject]@{
+                name = $name; prompt = $prompt; ok = $false
+                latency_ms = [int]$sw.ElapsedMilliseconds; reply = "ERROR: $($_.Exception.Message)"
+              }
+              Write-Host "[$name] FAILED: $($_.Exception.Message)"
+            }
+          }
+          Ask 'date-ar'     'شو تاريخ اليوم؟'
+          Ask 'name-ar'     'شو اسمك؟'
+          Ask 'identity-en' 'Hello, who are you?'
+          Ask 'note-ar'     'اكتب ملاحظة: اختبار ويندوز'
+          Ask 'screenshot'  'صور الشاشة'
+          Ask 'clipboard'   'اقرأ الحافظة'
+          Ask 'unknown-app' 'افتح تطبيق غيرموجودابدا123'
+          Ask 'open-url'    'افتح موقع example.com'
+          Ask 'screen-ar'   'شو على شاشتي؟'
+          $results | ConvertTo-Json -Depth 4 | Out-File results/chat-paths.json
+          $failed = @($results | Where-Object { -not $_.ok })
+          if ($failed.Count -gt 0) {
+            throw "User paths failed: $($failed.name -join ', ')"
+          }
+
+      - name: Settings change survives restart
+        shell: pwsh
+        run: |
+          $before = Invoke-RestMethod 'http://127.0.0.1:8420/api/settings' -TimeoutSec 10
+          $before | ConvertTo-Json -Depth 6 | Out-File results/settings-before.json
+          $theme = if ($before.theme -eq 'dark') { 'light' } else { 'dark' }
+          $body = @{ theme = $theme } | ConvertTo-Json
+          Invoke-RestMethod 'http://127.0.0.1:8420/api/settings' -Method Post `
+            -ContentType 'application/json' -Body $body -TimeoutSec 10 | Out-Null
+          # Restart the whole app the way a user would: quit shell, relaunch.
+          Get-Process | Where-Object { $_.ProcessName -eq 'aegis-ai' } | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          Start-Process $env:APP_EXE
+          $deadline = (Get-Date).AddSeconds(90)
+          $after = $null
+          while ((Get-Date) -lt $deadline) {
+            try {
+              Invoke-RestMethod 'http://127.0.0.1:8420/api/health' -TimeoutSec 5 | Out-Null
+              $after = Invoke-RestMethod 'http://127.0.0.1:8420/api/settings' -TimeoutSec 5
+              break
+            } catch { Start-Sleep -Seconds 2 }
+          }
+          if (-not $after) { throw "Core did not come back after restart" }
+          $after | ConvertTo-Json -Depth 6 | Out-File results/settings-after.json
+          if ($after.theme -ne $theme) {
+            throw "Theme did not persist: wanted $theme got $($after.theme)"
+          }
+          Write-Host "Settings persisted across restart (theme=$theme)"
+
+      - name: No stray terminal windows
+        shell: pwsh
+        run: |
+          $terms = Get-Process | Where-Object {
+            $_.ProcessName -in @('cmd','powershell','pwsh','conhost','WindowsTerminal') -and
+            $_.MainWindowTitle -ne ''
+          }
+          $terms | Select-Object Id,ProcessName,MainWindowTitle |
+            Format-Table | Out-File results/terminal-windows.txt
+          if (@($terms).Count -gt 0) {
+            throw "Stray terminal windows: $($terms.ProcessName -join ', ')"
+          }
+          Write-Host "No stray terminal windows"
+
+      - name: Desktop screenshot (evidence)
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
+          $g = [Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($bounds.Location, [Drawing.Point]::Empty, $bounds.Size)
+          $bmp.Save((Join-Path (Resolve-Path results) 'desktop.png'))
+          Write-Host "Desktop screenshot saved"
+
+      - name: Quit shell and check core is not orphaned
+        shell: pwsh
+        run: |
+          Get-Process | Where-Object { $_.ProcessName -eq 'aegis-ai' } | Stop-Process -Force
+          $deadline = (Get-Date).AddSeconds(20)
+          $orphan = $null
+          while ((Get-Date) -lt $deadline) {
+            $orphan = Get-Process | Where-Object { $_.ProcessName -match 'aegis-core' }
+            if (-not $orphan) { break }
+            Start-Sleep -Seconds 1
+          }
+          if ($orphan) {
+            $orphan | Select-Object Id,ProcessName | Format-Table |
+              Out-File results/orphan-core.txt
+            throw "Core still running 20s after shell quit (orphan)"
+          }
+          Write-Host "Core exited with the shell, no orphan"
+
+      - name: Collect app logs
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $logDir = "$env:APPDATA\net.codeelta6ur.aegis\logs"
+          if (Test-Path $logDir) {
+            Copy-Item "$logDir\*" results\ -Recurse -Force -ErrorAction SilentlyContinue
+          } else {
+            "No log dir at $logDir" | Out-File results/no-logs.txt
+          }
+
+      - name: Uninstall silently and verify removal
+        if: always()
+        shell: pwsh
+        run: |
+          $dir = Split-Path $env:APP_EXE
+          $un = Join-Path $dir 'uninstall.exe'
+          if (-not (Test-Path $un)) { throw "uninstall.exe not found in $dir" }
+          $p = Start-Process $un -ArgumentList '/S' -Wait -PassThru
+          "uninstaller_exit=$($p.ExitCode)" | Out-File -Append results/meta.txt
+          Start-Sleep -Seconds 5
+          $left = Get-Process | Where-Object { $_.ProcessName -match 'aegis' }
+          if ($left) { throw "Aegis processes remain after uninstall" }
+          if (Test-Path $env:APP_EXE) { throw "aegis-ai.exe remains after uninstall" }
+          Write-Host "Uninstalled cleanly"
+
+      - name: Upload evidence artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-user-test-${{ inputs.version }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30

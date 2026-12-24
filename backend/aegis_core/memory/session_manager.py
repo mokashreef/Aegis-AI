@@ -123,7 +123,7 @@ class SessionManager:
         q = (query or "").strip()
         if not q:
             # Empty query = most recent memory (panel opens on latest).
-            with db_engine.get_connection() as conn:
+            with self.engine.get_connection() as conn:
                 rows = conn.execute(
                     "SELECT id, session_id, role, content, created_at FROM messages "
                     "ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()

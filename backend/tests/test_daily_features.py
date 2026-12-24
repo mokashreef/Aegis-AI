@@ -45,19 +45,46 @@ def test_volume_manager_status_and_control():
 
 
 def test_brightness_manager_status_and_control():
-    """Verify BrightnessManager queries and controls display brightness."""
+    """Verify BrightnessManager queries and controls display brightness.
+
+    The Windows runner has no WMI monitor, so the PowerShell call is mocked:
+    v2.0.0 honestly reports failure when WMI brightness is unavailable
+    instead of claiming success.
+    """
+    from types import SimpleNamespace
+
     b = brightness_manager.get_brightness()
     assert b["success"] is True
     assert 0 <= b["brightness"] <= 100
 
-    set_res = brightness_manager.set_brightness(75)
-    assert set_res["success"] is True
-    assert set_res["brightness"] == 75
+    ok = SimpleNamespace(stdout="OK\n", stderr="", returncode=0)
+    with patch(
+        "aegis_core.automation.brightness_manager.subprocess.run", return_value=ok
+    ):
+        set_res = brightness_manager.set_brightness(75)
+        assert set_res["success"] is True
+        assert set_res["brightness"] == 75
 
-    with patch.object(BrightnessManager, "get_brightness", return_value={"success": True, "brightness": 75}):
-        adj_res = brightness_manager.adjust_brightness(-10)
-        assert adj_res["success"] is True
-        assert adj_res["brightness"] == 65
+        with patch.object(BrightnessManager, "get_brightness", return_value={"success": True, "brightness": 75}):
+            adj_res = brightness_manager.adjust_brightness(-10)
+            assert adj_res["success"] is True
+            assert adj_res["brightness"] == 65
+
+    # No WMI brightness (external monitor / CI runner): honest failure.
+    no_wmi = SimpleNamespace(stdout="NO_WMI\n", stderr="", returncode=0)
+    with patch(
+        "aegis_core.automation.brightness_manager.subprocess.run",
+        return_value=no_wmi,
+    ), patch(
+        "aegis_core.automation.brightness_manager.os.name", "nt"
+    ), patch(
+        "aegis_core.automation.brightness_manager.subprocess.CREATE_NO_WINDOW",
+        0x08000000,
+        create=True,
+    ):
+        fail_res = brightness_manager.set_brightness(75)
+        assert fail_res["success"] is False
+        assert "ما بتدعم" in fail_res["error"]
 
 
 def test_screen_capture_engine():

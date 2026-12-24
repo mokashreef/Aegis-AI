@@ -1,32 +1,27 @@
-"""Temporary CI diagnostic: progress + failures into the step summary.
-
-Remove once Windows CI is green.
-"""
-import os
+"""Temporary CI diagnostic: checkpoint annotations. Remove when green."""
 import sys
 
-_outcomes = []
-_summary = os.environ.get("GITHUB_STEP_SUMMARY")
-
-
-def _append(text):
-    if _summary:
-        with open(_summary, "a", encoding="utf-8") as fh:
-            fh.write(text + "\n")
+_count = [0]
+_failed = []
 
 
 def pytest_runtest_setup(item):
-    _append(f"RUN {item.nodeid}")
+    _count[0] += 1
+    if _count[0] % 40 == 0:
+        sys.__stdout__.write(
+            f"::error title=CHECKPOINT {_count[0]}::{item.nodeid}\n"
+        )
+        sys.__stdout__.flush()
 
 
 def pytest_runtest_logreport(report):
     if report.failed:
-        _outcomes.append((report.nodeid, report.when, str(report.longrepr)[-700:]))
-        _append(f"FAIL {report.nodeid} [{report.when}]")
+        _failed.append(report.nodeid)
 
 
 def pytest_sessionfinish(session, exitstatus):
-    _append(f"SESSIONFINISH exit={exitstatus} failed={len(_outcomes)}")
-    out = sys.__stdout__
-    out.write(f"::error title=PYTEST-SUMMARY::exit={exitstatus} failed={len(_outcomes)}\n")
-    out.flush()
+    sys.__stdout__.write(
+        f"::error title=PYTEST-SUMMARY::exit={exitstatus} "
+        f"ran={_count[0]} failed={_failed}\n"
+    )
+    sys.__stdout__.flush()

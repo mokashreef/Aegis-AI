@@ -228,6 +228,19 @@ graph TD
 - **Rust stable** for the Tauri shell ([rustup.rs](https://rustup.rs)); Linux also needs the [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/)
 - **Ollama** (Recommended for offline inference): [ollama.com](https://ollama.com)
 
+> **Linux AppImage note:** the AppImage bundles WebKitGTK but, like most
+> AppImages, expects the host to provide the graphics stack (`libEGL.so.1`
+> / Mesa) and a session D-Bus for the tray icon. On a minimal system with no
+> desktop, install e.g. `libegl1 libgl1 libwebkit2gtk-4.1-0
+> libayatana-appindicator3-1` (Debian/Ubuntu) first, otherwise the app exits
+> immediately with a shared-library error. The `.deb` package declares its
+> WebKit dependency, but the same graphics libraries are still required.
+> If the window stays blank or WebKit aborts with an EGL error (virtual
+> machines, remote desktops, very old GPUs), force software rendering:
+> `WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
+> LIBGL_ALWAYS_SOFTWARE=1 ./AegisAI_*.AppImage`. Without FUSE, run it as
+> `./AegisAI_*.AppImage --appimage-extract-and-run` instead.
+
 #### 1. Clone the Repository
 ```powershell
 git clone https://github.com/mokashreef/Aegis-AI.git

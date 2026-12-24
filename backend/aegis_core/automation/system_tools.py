@@ -5,6 +5,9 @@ and URL/browser opening as BaseTool implementations.
 """
 
 from typing import Any, Optional
+import shutil
+import subprocess
+import sys
 import urllib.parse
 import webbrowser
 from aegis_core.automation.brightness_manager import brightness_manager
@@ -155,7 +158,7 @@ class OpenUrlTool(BaseTool):
             try:
                 from aegis_core.memory.session_manager import session_manager
 
-                pref_browser = session_manager.get_preference("default_browser", "chrome")
+                pref_browser = session_manager.get_preference("default_browser", "default")
                 if pref_browser and pref_browser != "default":
                     browser_choice = pref_browser.strip().lower()
             except Exception:
@@ -189,6 +192,31 @@ class OpenUrlTool(BaseTool):
                     method = f"browser_{target_browser}"
             except Exception as exc:
                 logger.debug("Specific browser launch failed: %s", exc)
+
+        if not opened and sys.platform.startswith("linux") and shutil.which("xdg-open"):
+            # webbrowser.open() returns True as soon as xdg-open is spawned,
+            # even when it then fails (no browser installed) -- the user was
+            # told "opened successfully" for a page that never appeared.
+            # Run xdg-open ourselves and trust only its exit code.
+            try:
+                proc = subprocess.run(
+                    ["xdg-open", target_url],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=10,
+                    check=False,
+                )
+                opened = proc.returncode == 0
+                if opened:
+                    method = "xdg_open"
+            except Exception as exc:
+                logger.debug("xdg-open failed: %s", exc)
+            if not opened:
+                return ToolResult(
+                    success=False,
+                    error="ما قدرت أفتح الرابط: ما في متصفح متاح على هذا الجهاز أو فشل فتحه. "
+                    "ثبّت متصفحاً أو عيّن متصفحاً افتراضياً وحاول مرة ثانية.",
+                )
 
         if not opened:
             try:

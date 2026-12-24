@@ -278,3 +278,20 @@ const en: typeof ar = {
 
 export const STRINGS: Record<Lang, typeof ar> = { ar, en };
 export type Strings = typeof ar;
+
+/** Human label for a core provider id; raw ids like
+ * "pollinations_fallback" must never reach the user. */
+export function providerLabel(provider: string | undefined | null, lang: Lang): string {
+  switch ((provider || "").trim()) {
+    case "ollama":
+      return lang === "ar" ? "Ollama المحلي" : "Local Ollama";
+    case "pollinations_fallback":
+      return lang === "ar" ? "المزوّد المجاني الاحتياطي" : "Free fallback provider";
+    case "openai_compatible":
+      return lang === "ar" ? "مزوّد متوافق مع OpenAI (بمفتاحك)" : "OpenAI-compatible provider (your key)";
+    case "offline":
+      return lang === "ar" ? "غير متصل — الأوامر المحلية فقط" : "Offline — local commands only";
+    default:
+      return provider ? provider.replace(/_/g, " ") : "";
+  }
+}

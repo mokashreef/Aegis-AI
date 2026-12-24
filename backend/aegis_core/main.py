@@ -5,6 +5,8 @@ and exposes the HTTP/WebSocket gateway for native desktop interaction.
 """
 
 import asyncio
+import os
+import signal
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncGenerator
@@ -90,6 +92,48 @@ def register_default_tools() -> None:
 
 # Register immediately on module load so CLI/testing has immediate access
 register_default_tools()
+
+
+def _parent_pid_from_env() -> int:
+    try:
+        return int(os.environ.get("AEGIS_PARENT_PID") or 0)
+    except ValueError:
+        return 0
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        import psutil
+
+        return psutil.pid_exists(pid)
+    except Exception:
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+
+async def _parent_watchdog(parent_pid: int) -> None:
+    """Exit when the desktop shell that spawned this core is gone.
+
+    The shell kills the core on a clean quit, but a SIGTERM/crash of the
+    shell used to leave the core orphaned forever, still owning the port
+    (Linux user test, 2026-12-24). The shell passes its pid via
+    AEGIS_PARENT_PID; standalone/dev cores without it are untouched.
+    """
+    while True:
+        await asyncio.sleep(2.0)
+        if not _pid_alive(parent_pid):
+            logger.warning(
+                "Desktop shell (pid %s) is gone; shutting the core down "
+                "instead of staying orphaned.",
+                parent_pid,
+            )
+            os.kill(os.getpid(), signal.SIGTERM)
+            return
 
 
 @asynccontextmanager
@@ -197,10 +241,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     reminders_task = asyncio.create_task(_run_reminders_worker())
 
+    parent_pid = _parent_pid_from_env()
+    watchdog_task = (
+        asyncio.create_task(_parent_watchdog(parent_pid)) if parent_pid else None
+    )
+
     yield
 
     logger.info("Shutting down %s daemon...", settings.app_name)
     reminders_task.cancel()
+    if watchdog_task is not None:
+        watchdog_task.cancel()
     try:
         await reminders_task
     except asyncio.CancelledError:
@@ -293,6 +344,14 @@ def create_app() -> FastAPI:
     # Mount REST and WebSocket routers
     app.include_router(api_router, prefix="/api")
     app.include_router(ws_router)
+
+    @app.get("/health")
+    async def health_alias():
+        """Alias for /api/health: probing /health used to return the UI
+        fallback HTML page, which reads as a broken core."""
+        from aegis_core.api.routes import health_check
+
+        return await health_check()
 
     # Mount compiled React HUD static assets if dist exists
     frontend_dist = Path(__file__).resolve().parent.parent.parent / "apps" / "desktop-ui" / "dist"

@@ -11,7 +11,20 @@ from pathlib import Path
 from typing import Any, Dict, List
 from aegis_core.utils.logger import logger
 
-PIPER_MODELS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "storage" / "models" / "piper"
+def _default_piper_models_dir() -> Path:
+    # Per-user writable storage (same root as the whisper models), never a
+    # path relative to the installed package: inside an AppImage that is a
+    # fresh temp extraction on every launch, and in a .deb install it is
+    # read-only -- downloaded voices silently vanished either way.
+    try:
+        from aegis_core.config import settings
+
+        return Path(settings.storage_dir) / "models" / "piper"
+    except Exception:
+        return Path.home() / ".local" / "share" / "aegis-ai" / "models" / "piper"
+
+
+PIPER_MODELS_DIR = _default_piper_models_dir()
 
 DEFAULT_PIPER_ARABIC_VOICE = "ar_JO-kareem-medium"
 

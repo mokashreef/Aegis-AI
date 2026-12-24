@@ -47,7 +47,7 @@ import {
   toggleWakeWord,
   configureWakeWord,
 } from "../services/api";
-import { Lang, STRINGS } from "../i18n";
+import { Lang, STRINGS, providerLabel } from "../i18n";
 import { ShortcutsCard } from "./ShortcutsCard";
 
 const DEFAULT_FALLBACK_SETTINGS: UserSettings = {
@@ -56,9 +56,9 @@ const DEFAULT_FALLBACK_SETTINGS: UserSettings = {
   auto_speak: false,
   tts_voice: "ar-SA-HamedNeural",
   tts_rate: "0%",
-  default_browser: "chrome",
+  default_browser: "default",
   global_hotkey: "Alt+Space",
-  start_with_windows: true,
+  start_with_windows: false,
   stt_model: "base",
   quick_actions: [],
 };
@@ -233,17 +233,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setWakeBusy(true);
     setWakeNotice(null);
     try {
-      const status = await toggleWakeWord();
+      let status = await toggleWakeWord();
       setWakeStatus(status);
       setWakeThreshold(status.confidence_threshold);
+      // Enabling is asynchronous in the core (mic probe, maybe a model
+      // download): the toggle reply usually says "starting", not the
+      // outcome. Poll briefly and report what actually happened —
+      // running, a clear error (e.g. no microphone), or still starting —
+      // instead of announcing "off" the moment it is switched on.
+      for (let i = 0; i < 20 && status.state === "starting"; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        status = await fetchWakeWordStatus();
+        setWakeStatus(status);
+      }
+      const wakeError = lang === "ar" ? status.last_error_ar : status.last_error_en;
       setWakeNotice(
         status.is_running
           ? lang === "ar"
             ? "كلمة النداء مفعّلة الآن."
             : "Wake word is now on."
-          : lang === "ar"
-            ? "أُوقفت كلمة النداء."
-            : "Wake word is now off."
+          : status.state === "error" && wakeError
+            ? wakeError
+            : status.state === "starting"
+              ? lang === "ar"
+                ? "جارٍ تجهيز كلمة النداء في الخلفية (قد ينزّل الموديل أول مرة)…"
+                : "Wake word is still starting in the background (first enable may download the model)…"
+              : lang === "ar"
+                ? "أُوقفت كلمة النداء."
+                : "Wake word is now off."
       );
     } catch (err) {
       setWakeNotice(
@@ -584,8 +601,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <Cpu className="w-4 h-4" />
                     {lang === "ar" ? "مزوّد النموذج" : "Model provider"}
                   </h3>
-                  <span dir="ltr" className="text-[11px] font-mono text-slate-400">
-                    {onboarding?.provider || runtimeStatus?.active_provider || "—"}
+                  <span className="text-[11px] text-slate-400">
+                    {providerLabel(onboarding?.provider || runtimeStatus?.active_provider, lang) || "—"}
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
@@ -742,7 +759,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <ShortcutsCard lang={lang} summonHotkey={localSettings.global_hotkey} />
 
-              {/* Start with Windows */}
+              {/* Start with Windows (Windows only; hidden elsewhere) */}
+              {(!localSettings.platform || localSettings.platform === "win32") && (
               <div
                 className={`p-4 rounded-xl border flex items-center justify-between ${
                   isLight ? "bg-slate-50 border-slate-200" : "bg-slate-900/60 border-slate-800"
@@ -765,6 +783,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="w-4 h-4 rounded text-sky-500 cursor-pointer"
                 />
               </div>
+              )}
             </div>
           )}
 
@@ -831,9 +850,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           ? lang === "ar"
                             ? `مفعّلة الآن — قل «${wakeStatus.active_model.replace(/_/g, " ")}» لبدء الاستماع.`
                             : `On now — say "${wakeStatus.active_model.replace(/_/g, " ")}" to start listening.`
-                          : lang === "ar"
-                            ? "متوقفة الآن. فعّلها ليبدأ الاستماع عند سماع كلمة النداء."
-                            : "Off now. Turn it on to start listening when the wake word is heard."
+                          : wakeStatus.state === "starting"
+                            ? lang === "ar"
+                              ? "جارٍ البدء…"
+                              : "Starting…"
+                            : wakeStatus.state === "error" &&
+                                (lang === "ar" ? wakeStatus.last_error_ar : wakeStatus.last_error_en)
+                              ? lang === "ar"
+                                ? wakeStatus.last_error_ar
+                                : wakeStatus.last_error_en
+                              : lang === "ar"
+                                ? "متوقفة الآن. فعّلها ليبدأ الاستماع عند سماع كلمة النداء."
+                                : "Off now. Turn it on to start listening when the wake word is heard."
                         : lang === "ar"
                           ? "تعذّر جلب حالة كلمة النداء من النواة بعد."
                           : "Could not fetch wake word status from the core yet."}
@@ -1329,7 +1357,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           }`}
         >
           <span className="text-[11px] text-slate-400 font-mono">
-            Aegis AI v2.2.0
+            Aegis AI v2.2.1
           </span>
           <button
             onClick={onClose}

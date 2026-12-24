@@ -15,7 +15,7 @@ from aegis_core.config import settings
 
 
 def test_version_220():
-    assert settings.app_version == "2.2.0"
+    assert settings.app_version == "2.2.1"
 
 
 def test_no_hardcoded_personal_sites():

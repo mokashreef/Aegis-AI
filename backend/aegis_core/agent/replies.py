@@ -152,10 +152,10 @@ def deterministic_reply(text: str, language: str = "ar"):
     """Instant answers for identity/date/time/greeting, or None."""
     import datetime as _dt
     raw = " ".join(str(text or "").strip().split())
-    low = raw.lower().strip(" ؟?!.،")
+    low = re.sub(r"^(?:hello|hi|hey)[\s,]*", "", raw.lower()).strip(" ؟?!.،")
     ar = re.sub(r"^(?:مرحبا|هلا|اهلا|أهلا|السلام عليكم|يا ايجيس|يا aegis|aegis)[\s،,]*", "", raw, flags=re.I).strip(" ؟?!.،")
     now = _dt.datetime.now()
-    if re.fullmatch(r"(?:شو|ايش|ما|ماذا|ايه|إيه)?\s*(?:هو\s+)?(?:اسمك|اسمك\s+ايه)|مين\s+(?:انت|إنت)|من\s+انت|عرّ?ف\s+(?:عن\s+)?(?:نفسك|حالك)", ar) or \
+    if re.fullmatch(r"(?:شو|ايش|ما|ماذا|ايه|إيه)?\s*(?:هو\s+)?(?:اسمك|اسمك\s+ايه)|مين\s+(?:انت|إنت|أنت)|من\s+(?:انت|أنت|إنت)|عرّ?ف\s+(?:عن\s+)?(?:نفسك|حالك)", ar) or \
        re.fullmatch(r"(?:what(?:'s| is) your name|who are you|your name)", low):
         return ("أنا Aegis، مساعدك الشخصي على سطح المكتب. بقدر أفتح مواقع وتطبيقات، أقرأ شاشتك، وأساعدك بالعربي والإنجليزي."
                 if language=="ar" else "I'm Aegis, your personal desktop assistant. I can open sites and apps, read your screen, and help in Arabic and English.")

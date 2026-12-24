@@ -14,7 +14,7 @@ import {
   Download,
   RotateCcw,
 } from "lucide-react";
-import { Lang, STRINGS } from "../i18n";
+import { Lang, STRINGS, providerLabel } from "../i18n";
 import { OnboardingStatus, SttStatus } from "../types";
 import { fetchHealth, fetchOnboardingStatus } from "../services/api";
 import { ShortcutsCard } from "./ShortcutsCard";
@@ -275,7 +275,7 @@ export const OnboardingCard: React.FC<Props> = ({ lang, onClose }) => {
                 icon={<Cpu className="w-4 h-4" />}
                 label={t.provider}
                 ok={Boolean(status.provider)}
-                value={status.provider || t.unavailable}
+                value={providerLabel(status.provider, lang) || t.unavailable}
               />
               <StatusRow
                 icon={<Cpu className="w-4 h-4" />}

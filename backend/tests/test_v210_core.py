@@ -29,7 +29,7 @@ from aegis_core.plugins.registry import PluginRegistry
 
 
 def test_version_is_210():
-    assert settings.app_version == "2.2.0"
+    assert settings.app_version == "2.2.1"
     assert settings.whisper_model_size == "base"  # Arabic default
 
 
@@ -40,7 +40,7 @@ def test_health_fast_with_stt_status():
         elapsed = time.perf_counter() - start
     assert res.status_code == 200
     data = res.json()
-    assert data["version"] == "2.2.0"
+    assert data["version"] == "2.2.1"
     assert data["ready"] is True
     assert data["stt_status"] in ("downloading", "loading", "ready", "error", "not_started")
     assert "stt_progress_percent" in data

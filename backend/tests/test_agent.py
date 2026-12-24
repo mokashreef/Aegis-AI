@@ -95,7 +95,7 @@ async def test_agent_planner_conversational_streaming(tmp_path):
 
     tokens = []
     async for event in planner.execute_task(
-        user_prompt="مرحبا من أنت؟",
+        user_prompt="احكيلي نكتة قصيرة",
         session_id=session_id,
         user_confirmed=True,
     ):

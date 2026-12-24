@@ -1033,7 +1033,7 @@ class IntentRouter:
         # 0.4 Direct Known Web Domains or URLs
         m_ar_url = re.match(
             r"^(?:ممكن\s+)?(?:افتح|شغل|روّح|اذهب|تصفح)?(?:\s+لي)?\s*(?:موقع|صفحة)?\s*"
-            r"(?P<target>https?://\S+|.+\.(?:net|com|org|io|ai|co|dev|app|me)|يوتيوب|جوجل|غوغل|غيتهاب|"
+            r"(?P<target>https?://\S+|\S+\.(?:net|com|org|io|ai|co|dev|app|me)|يوتيوب|جوجل|غوغل|غيتهاب|"
             r"جيت\s*هاب|تويتر|فيسبوك|شات\s*جي\s*بي\s*تي|جيميل|واتساب|reddit|github|youtube|google|chatgpt|twitter)"
             r"(?:\s+لو\s+سمحت|\s+من\s+فضلك)?$",
             norm_raw,

@@ -38,6 +38,26 @@ def _default_storage_dir() -> Path:
     return PROJECT_ROOT / "storage"
 
 
+def _sanitize_no_proxy_env() -> None:
+    """Drop IPv6 entries from NO_PROXY/no_proxy before httpx reads them.
+
+    httpx (<=0.29) raises ``InvalidURL: Invalid port: ':1]'`` while parsing
+    NO_PROXY values that contain IPv6 literals such as ``::1`` or
+    ``[fd00::1]`` -- a shape corporate/VPN setups commonly export. That crash
+    took down every cloud-fallback request. IPv6 no-proxy entries only matter
+    for direct IPv6 destinations, which this local-first app does not use, so
+    removing them keeps the user's proxy working instead of failing hard.
+    """
+    for key in ("NO_PROXY", "no_proxy"):
+        raw = os.environ.get(key)
+        if not raw or ":" not in raw:
+            continue
+        kept = [part.strip() for part in raw.split(",") if part.strip() and ":" not in part]
+        os.environ[key] = ",".join(kept)
+
+
+_sanitize_no_proxy_env()
+
 STORAGE_DIR = _default_storage_dir()
 LOGS_DIR = STORAGE_DIR / "logs"
 
@@ -54,7 +74,7 @@ class Settings(BaseSettings):
 
     # Core Application Metadata
     app_name: str = Field(default="Aegis AI", description="Application display name")
-    app_version: str = Field(default="2.2.0", description="Semantic version string")
+    app_version: str = Field(default="2.2.1", description="Semantic version string")
     debug: bool = Field(default=False, description="Debug mode toggle for verbose telemetry")
     environment: str = Field(default="development", description="Environment: development, test, production")
 

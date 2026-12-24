@@ -12,6 +12,7 @@ ship in the sidecar bundle from v2.0.0.
 """
 
 import queue
+import sys
 import threading
 import time
 from pathlib import Path
@@ -44,6 +45,45 @@ from aegis_core.utils.logger import logger
 
 # Default GitHub release asset URL for pre-trained openWakeWord ONNX models
 BASE_MODEL_URL = "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1"
+
+NO_MICROPHONE_AR = (
+    "ما في ميكروفون متاح على هذا الجهاز، فكلمة التنبيه ما رح تشتغل. "
+    "وصّل ميكروفون وفعّلها من جديد، أو استخدم زر التحدث."
+)
+NO_MICROPHONE_EN = (
+    "No microphone is available on this device, so the wake word cannot run. "
+    "Connect a microphone and enable it again, or use push-to-talk."
+)
+
+_mic_probe_cache: Dict[str, Any] = {"at": 0.0, "value": None}
+
+
+def microphone_available(force: bool = False) -> bool:
+    """True only when an input device with channels actually exists.
+
+    Probed before any model download so enabling the wake word on a
+    mic-less machine fails promptly and honestly instead of hanging in
+    "starting" while models download for a listener that can never open
+    (Linux user test, 2026-12-24). Cached briefly: status is polled.
+    """
+    if not SOUNDDEVICE_AVAILABLE:
+        return False
+    now = time.monotonic()
+    if not force and _mic_probe_cache["value"] is not None and now - _mic_probe_cache["at"] < 10.0:
+        return bool(_mic_probe_cache["value"])
+    value = False
+    try:
+        import sounddevice as sd
+
+        for device in sd.query_devices():
+            if int(device.get("max_input_channels") or 0) > 0:
+                value = True
+                break
+    except Exception as exc:
+        logger.debug("Microphone probe failed: %s", exc)
+        value = False
+    _mic_probe_cache.update(at=now, value=value)
+    return value
 
 
 class WakeWordEngine:
@@ -87,7 +127,11 @@ class WakeWordEngine:
                     dest.write_bytes(resp.content)
                     logger.info("Saved %s (%d bytes).", filename, len(resp.content))
                 except Exception as exc:
+                    # Stop at the first failure: trying every remaining
+                    # file multiplied a dead-network wait by four while
+                    # the UI sat in "starting" with no explanation.
                     logger.error("Failed to download wake word model %s: %s", filename, exc)
+                    return
 
     def load_models(self) -> bool:
         """Loads ONNX inference sessions for feature extraction and active classifiers."""
@@ -261,6 +305,16 @@ class WakeWordListener:
                         self.start()
                 finally:
                     self._starting = False
+                    # Toggled off then on again while this start was in
+                    # flight: the newer enable was ignored because
+                    # _starting was set, so honour it now instead of
+                    # leaving the listener stuck off/"starting".
+                    if (
+                        gen != self._generation
+                        and self._desired_enabled
+                        and not self._is_running
+                    ):
+                        self.set_enabled(True)
 
             self._start_thread = threading.Thread(
                 target=_start, name="AegisWakeWordStart", daemon=True
@@ -284,6 +338,13 @@ class WakeWordListener:
             self.last_error_ar = "مكتبة الميكروفون (sounddevice) غير متوفرة في هذه النسخة؛ استخدم زر التحدث."
             self.last_error_en = "Microphone library (sounddevice) is not available in this build; use push-to-talk."
             logger.error("Cannot start WakeWordListener: sounddevice missing.")
+            return False
+        if not microphone_available(force=True):
+            # Fail before downloading models: no mic means no listener,
+            # however long the download would have taken.
+            self.last_error_ar = NO_MICROPHONE_AR
+            self.last_error_en = NO_MICROPHONE_EN
+            logger.warning("Cannot start WakeWordListener: no microphone available.")
             return False
         if not self.engine.is_initialized:
             success = self.engine.load_models()
@@ -374,13 +435,20 @@ class WakeWordListener:
         except Exception as exc:
             detail = str(exc).lower()
             if any(word in detail for word in ("permission", "access", "denied", "not allowed")):
+                if sys.platform == "win32":
+                    hint_ar = "فعّله من إعدادات ويندوز ← الخصوصية ← الميكروفون"
+                    hint_en = "Allow it in Windows Settings > Privacy > Microphone"
+                elif sys.platform == "darwin":
+                    hint_ar = "فعّله من إعدادات النظام ← الخصوصية والأمان ← الميكروفون"
+                    hint_en = "Allow it in System Settings > Privacy & Security > Microphone"
+                else:
+                    hint_ar = "تحقق من صلاحيات الميكروفون في إعدادات الصوت بالنظام"
+                    hint_en = "Check microphone access in your system sound settings"
                 self.last_error_ar = (
-                    "إذن الميكروفون مرفوض لكلمة التنبيه. فعّله من إعدادات ويندوز ← الخصوصية "
-                    "← الميكروفون، أو استخدم زر التحدث."
+                    f"إذن الميكروفون مرفوض لكلمة التنبيه. {hint_ar}، أو استخدم زر التحدث."
                 )
                 self.last_error_en = (
-                    "Microphone permission denied for wake word. Allow it in Windows "
-                    "Settings > Privacy > Microphone, or use push-to-talk."
+                    f"Microphone permission denied for wake word. {hint_en}, or use push-to-talk."
                 )
             elif any(word in detail for word in ("no default", "no input", "device", "not found")):
                 self.last_error_ar = "ما لقيت ميكروفون متاح لكلمة التنبيه؛ وصّل ميكروفون أو استخدم زر التحدث."
@@ -413,17 +481,23 @@ class WakeWordListener:
 
     def get_status(self) -> Dict[str, object]:
         """Returns status telemetry for frontend HUD and REST API."""
-        available = bool(VOICE_STACK_AVAILABLE and SOUNDDEVICE_AVAILABLE)
-        if not available:
+        stack_available = bool(VOICE_STACK_AVAILABLE and SOUNDDEVICE_AVAILABLE)
+        mic_available = microphone_available() if stack_available else False
+        # "Available" must mean it can actually listen here: a bundled
+        # engine on a mic-less machine is not available to the user.
+        available = bool(stack_available and mic_available)
+        if not stack_available:
             reason_ar = "كلمة التنبيه غير متاحة في هذه النسخة (onnxruntime/numpy/sounddevice). استخدم زر التحدث."
             reason_en = "Wake word unavailable in this build (onnxruntime/numpy/sounddevice). Use push-to-talk."
         elif self.last_error_ar:
             reason_ar, reason_en = self.last_error_ar, self.last_error_en
+        elif not mic_available:
+            reason_ar, reason_en = NO_MICROPHONE_AR, NO_MICROPHONE_EN
         else:
             reason_ar, reason_en = WAKEWORD_ENGLISH_ONLY_AR, WAKEWORD_ENGLISH_ONLY_EN
         if self._is_running:
             state = "listening"
-        elif self._starting:
+        elif self._starting and self._desired_enabled:
             state = "starting"
         elif self._desired_enabled and self.last_error_ar:
             state = "error"
@@ -431,11 +505,12 @@ class WakeWordListener:
             state = "disabled"
         return {
             "available": available,
+            "microphone_available": mic_available,
             "enabled": self._desired_enabled,
             "desired_enabled": self._desired_enabled,
             "is_running": self._is_running,
             "state": state,
-            "starting": self._starting,
+            "starting": bool(self._starting and self._desired_enabled),
             "last_error_ar": self.last_error_ar,
             "last_error_en": self.last_error_en,
             "arabic_wake_word": {

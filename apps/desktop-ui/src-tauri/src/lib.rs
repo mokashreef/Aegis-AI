@@ -160,6 +160,10 @@ fn configure_core_env(app: &AppHandle, command: &mut Command) {
     }
     command
         .env("AEGIS_PORT", core_port().to_string())
+        // The core watches this pid and exits if the shell dies without a
+        // clean quit (SIGTERM/crash), instead of staying orphaned on the
+        // port forever.
+        .env("AEGIS_PARENT_PID", std::process::id().to_string())
         .stdin(Stdio::null());
     // Never inherit stdio: the shell is a GUI app with no console, and a
     // console-subsystem core inheriting invalid handles made Windows

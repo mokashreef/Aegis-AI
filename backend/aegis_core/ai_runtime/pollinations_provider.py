@@ -20,14 +20,56 @@ def _fallback_system_instruction(messages: List[LLMMessage]) -> str:
     last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
     if any("\u0600" <= ch <= "\u06ff" for ch in last_user):
         return (
+            "أنت «إيجيس» (Aegis AI)، مساعد سطح مكتب مفتوح المصدر يعمل على جهاز المستخدم. "
+            "إذا سُئلت من أنت فعرّف بنفسك كإيجيس، ولا تدّعِ أبداً أنك ChatGPT أو أي منتج آخر. "
             "أجب بالعربية الطبيعية المختصرة، بجمل واضحة مباشرة. "
             "لا تستخدم رموز ماركداون خاماً (لا نجوم ولا جداول ولا عناوين) إلا إذا طلب المستخدم تنسيقاً. "
             "لا تذكر اسم المزود ولا حدود الاستخدام ولا تعتذر بإطالة. ابدأ بالإجابة نفسها."
         )
     return (
+        "You are Aegis AI, an open-source desktop assistant running on the user's computer. "
+        "If asked who you are, introduce yourself as Aegis AI; never claim to be ChatGPT or any other product. "
         "Answer in short, natural English. No raw markdown symbols "
         "(no asterisks, tables or headings) unless asked. Never mention "
         "the provider or rate limits. Start with the answer itself."
+    )
+
+
+
+def _is_provider_error_payload(text: str) -> bool:
+    """True when the free endpoint returned an error body, not an answer.
+
+    Observed live (2026-12-24): HTTP 503 with a raw JSON body
+    ``{"status":503,"success":false,"error":{...}}`` streamed as a plain
+    line, which reached the user verbatim as the assistant's reply.
+    """
+    stripped = (text or "").strip()
+    if not stripped:
+        return False
+    if "Free limit reached" in stripped or "pollen" in stripped.lower() and "key" in stripped.lower():
+        return True
+    if stripped.startswith("{"):
+        try:
+            data = json.loads(stripped)
+        except Exception:
+            return False
+        if isinstance(data, dict) and ("error" in data or data.get("success") is False):
+            return True
+    return False
+
+
+def _busy_message(messages: List[LLMMessage]) -> str:
+    last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
+    if any("\u0600" <= ch <= "\u06ff" for ch in last_user):
+        return (
+            "المزود المجاني مضغوط حالياً ووصل لحدّه المؤقت. "
+            "استنى شوي وجرّب مرة ثانية، أو نزّل موديل Ollama المحلي "
+            "بخطوة واحدة لردود فورية بلا حدود."
+        )
+    return (
+        "The free AI provider is busy right now and hit its temporary limit. "
+        "Wait a moment and try again, or download the local Ollama model "
+        "for instant replies with no limits."
     )
 
 
@@ -96,15 +138,14 @@ class PollinationsProvider(LLMProvider):
                         last_prompt = messages[-1].content if messages else "Hello"
                         direct_res = await client.get(f"{self.BASE_URL}/{httpx.URL(last_prompt)}")
                         res_text = direct_res.text
-                        if "Free limit reached" in res_text or direct_res.status_code == 429:
+                        if (
+                            direct_res.status_code != 200
+                            or _is_provider_error_payload(res_text)
+                        ):
                             from aegis_core.ai_runtime.ollama_provider import OllamaProvider
 
                             OllamaProvider().ensure_server_started()
-                            res_text = (
-                                "المزود المجاني مضغوط حالياً ووصل لحدّه المؤقت. "
-                                "استنى شوي وجرّب مرة ثانية، أو نزّل موديل Ollama المحلي "
-                                "بخطوة واحدة لردود فورية بلا حدود."
-                            )
+                            res_text = _busy_message(messages)
                         yield LLMChunk(
                             delta=res_text,
                             finish_reason="stop",
@@ -149,16 +190,12 @@ class PollinationsProvider(LLMProvider):
                             except json.JSONDecodeError:
                                 pass
                         else:
-                            if "Free limit reached" in line:
+                            if _is_provider_error_payload(line):
                                 from aegis_core.ai_runtime.ollama_provider import OllamaProvider
 
                                 OllamaProvider().ensure_server_started()
                                 yield LLMChunk(
-                                    delta=(
-                                        "⚠️ خادم الذكاء السحابي المجاني يواجه ضغطاً مؤقتاً (حد 45 ثانية).\n"
-                                        "تم تشغيل محرك الذكاء المحلي (Ollama) تلقائياً على جهازك "
-                                        "لتوفير ردود فورية ومجانية بالكامل وبلا أي قيود أو انتظار."
-                                    ),
+                                    delta=_busy_message(messages),
                                     provider=self.name,
                                     model=target_model,
                                 )

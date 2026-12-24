@@ -10,6 +10,7 @@ so e.g. wake word enabled-but-microphone-denied is reported honestly.
 """
 
 import re
+import sys
 from typing import Any, Dict, List, Tuple
 
 from aegis_core.memory.session_manager import session_manager
@@ -219,6 +220,9 @@ def settings_snapshot() -> Dict[str, Any]:
     prefs["wake_word_error_ar"] = wake.get("last_error_ar")
     prefs["wake_word_threshold"] = float(prefs.get("wake_word_threshold", wake["confidence_threshold"]))
     prefs["start_with_windows_actual"] = WindowsStartupManager.is_enabled()
+    # Lets the UI hide Windows-only options instead of offering a
+    # start-with-Windows toggle on Linux/macOS that can never apply.
+    prefs["platform"] = sys.platform
     prefs["active_hotkey"] = hotkey_manager.current_hotkey or prefs.get("global_hotkey")
     prefs["preset_hotkeys"] = PRESET_HOTKEYS
     prefs["tts_voice_active"] = tts_engine.default_voice

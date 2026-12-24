@@ -282,7 +282,9 @@ DEFAULT_USER_PREFERENCES: Dict[str, Any] = {
     "auto_speak": False,
     "tts_voice": "ar-SA-HamedNeural",
     "tts_rate": "+0%",
-    "default_browser": "chrome",
+    # System default browser on every OS; naming Chrome/Comet here sent
+    # fresh Linux/macOS users to a browser they may not have installed.
+    "default_browser": "default",
     "global_hotkey": "Alt+Space",
     "start_with_windows": False,
     "wake_word_enabled": False,
@@ -292,23 +294,23 @@ DEFAULT_USER_PREFERENCES: Dict[str, Any] = {
     "quick_actions": [
         {
             "id": "yt",
-            "title": "YouTube in Chrome",
-            "title_ar": "يوتيوب في كروم",
-            "command": "افتح موقع يوتيوب بمتصفح كروم",
+            "title": "Open YouTube",
+            "title_ar": "فتح يوتيوب",
+            "command": "افتح موقع يوتيوب",
             "icon": "globe",
             "enabled": True,
         },
         {
             "id": "google",
-            "title": "Google in Comet",
-            "title_ar": "جوجل في كومت",
-            "command": "افتح جوجل بمتصفح كومت",
+            "title": "Open Google",
+            "title_ar": "فتح جوجل",
+            "command": "افتح موقع جوجل",
             "icon": "globe",
             "enabled": True,
         },
         {
             "id": "notepad",
-            "title": "Launch Notepad",
+            "title": "Open Notes",
             "title_ar": "فتح المفكرة",
             "command": "افتح المفكرة",
             "icon": "app",

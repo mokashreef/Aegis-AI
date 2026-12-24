@@ -177,6 +177,14 @@ export interface PullProgress {
 
 export interface WakeWordStatus {
   is_running: boolean;
+  available?: boolean;
+  microphone_available?: boolean;
+  enabled?: boolean;
+  desired_enabled?: boolean;
+  state?: "listening" | "starting" | "error" | "disabled";
+  starting?: boolean;
+  last_error_ar?: string | null;
+  last_error_en?: string | null;
   active_model: string;
   available_models: string[];
   confidence_threshold: number;
@@ -219,6 +227,7 @@ export interface UserSettings {
   global_hotkey?: string;
   preset_hotkeys?: PresetHotkey[];
   start_with_windows: boolean;
+  platform?: string;
   wake_word_enabled?: boolean;
   /** Whisper model size the user picked (e.g. "base"); core may reject it. */
   stt_model?: string;

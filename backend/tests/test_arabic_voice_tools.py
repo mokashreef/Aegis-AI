@@ -130,14 +130,21 @@ async def test_open_url_tool_execution():
     tool = OpenUrlTool()
 
     # 1. Normalization of shorthand names
-    with patch("webbrowser.open", return_value=True) as mock_wb:
+    # (platform pinned to win32: on Linux open_url verifies via xdg-open's
+    # exit code instead of webbrowser.open -- see
+    # test_linux_user_test_20261224.py)
+    with patch("aegis_core.automation.system_tools.sys") as fake_sys, \
+         patch("webbrowser.open", return_value=True) as mock_wb:
+        fake_sys.platform = "win32"
         res = await tool.execute(url="youtube", browser="default")
         assert res.success is True
         assert res.data["url"] == "https://www.youtube.com"
         mock_wb.assert_called_once_with("https://www.youtube.com")
 
     # 2. Arabic name normalization
-    with patch("webbrowser.open", return_value=True):
+    with patch("aegis_core.automation.system_tools.sys") as fake_sys, \
+         patch("webbrowser.open", return_value=True):
+        fake_sys.platform = "win32"
         res_ar = await tool.execute(url="يوتيوب", browser="default")
         assert res_ar.success is True
         assert res_ar.data["url"] == "https://www.youtube.com"
@@ -254,7 +261,16 @@ async def test_launch_app_tool_website_fallback():
 
     import urllib.parse
     tool = LaunchAppTool()
-    with patch("webbrowser.open", return_value=True):
+    # Linux verifies via xdg-open's exit code; Windows via webbrowser.open.
+    class _Ok:
+        returncode = 0
+
+    with patch("webbrowser.open", return_value=True), patch(
+        "aegis_core.automation.system_tools.subprocess.run", return_value=_Ok()
+    ), patch(
+        "aegis_core.automation.system_tools.shutil.which",
+        return_value="/usr/bin/xdg-open",
+    ):
         res = await tool.execute(app_name="كروم و افتح موقع مثال دوت نت")
         assert res.success is True
         assert any(x in urllib.parse.unquote_plus(res.data["url"]) for x in ["مثال.net", "example.net"])

@@ -1,27 +1,26 @@
-"""Temporary CI diagnostic: checkpoint annotations. Remove when green."""
-import sys
+"""Temporary CI diagnostic. Remove when Windows CI is green."""
 
-_count = [0]
-_failed = []
+_state = {"count": 0, "last": "", "failed": []}
 
 
 def pytest_runtest_setup(item):
-    _count[0] += 1
-    if _count[0] % 40 == 0:
-        sys.__stdout__.write(
-            f"::error title=CHECKPOINT {_count[0]}::{item.nodeid}\n"
-        )
-        sys.__stdout__.flush()
+    _state["count"] += 1
+    _state["last"] = item.nodeid
 
 
 def pytest_runtest_logreport(report):
     if report.failed:
-        _failed.append(report.nodeid)
+        _state["failed"].append(
+            (report.nodeid, report.when, str(report.longrepr)[-600:])
+        )
 
 
-def pytest_sessionfinish(session, exitstatus):
-    sys.__stdout__.write(
+def pytest_terminal_summary(terminalreporter, exitstatus, config):
+    print(
         f"::error title=PYTEST-SUMMARY::exit={exitstatus} "
-        f"ran={_count[0]} failed={_failed}\n"
+        f"ran={_state['count']} last={_state['last']} "
+        f"failed={[f[0] for f in _state['failed']]}"
     )
-    sys.__stdout__.flush()
+    for nodeid, when, text in _state["failed"]:
+        text = text.replace("%", "%25").replace("\r", " ").replace("\n", "%0A")
+        print(f"::error title=PYTEST-FAIL {nodeid} [{when}]::{text}")

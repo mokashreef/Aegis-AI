@@ -11,7 +11,29 @@ export interface VADOptions {
   onNotice?: (message: string) => void;
 }
 
-export type VoiceNoticeKind = "empty" | "error" | "too_short" | "mic_denied";
+export type VoiceNoticeKind =
+  | "empty"
+  | "error"
+  | "too_short"
+  | "mic_denied"
+  | "mic_not_found"
+  | "mic_busy"
+  | "mic_unsupported";
+
+/** Map a getUserMedia failure to a precise, user-facing kind. */
+function classifyMicError(err: unknown): VoiceNoticeKind {
+  const name = (err as { name?: string } | null)?.name || "";
+  if (name === "NotFoundError" || name === "DevicesNotFoundError" || name === "OverconstrainedError") {
+    return "mic_not_found";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError") {
+    return "mic_busy";
+  }
+  if (name === "NotSupportedError" || name === "TypeError") {
+    return "mic_unsupported";
+  }
+  return "mic_denied";
+}
 
 export function useMicrophoneCapture(
   onTranscriptionComplete?: (text: string, language?: string) => void,
@@ -88,6 +110,12 @@ export function useMicrophoneCapture(
 
     try {
       setError(null);
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+        const kind: VoiceNoticeKind = "mic_unsupported";
+        setError(kind);
+        if (onNoticeKindRef.current) onNoticeKindRef.current(kind, kind);
+        return;
+      }
       audioChunksRef.current = [];
       speechDetectedRef.current = false;
       speechStartTimeRef.current = 0;
@@ -288,12 +316,18 @@ export function useMicrophoneCapture(
       setIsRecording(true);
     } catch (err: unknown) {
       console.error("Microphone access error:", err);
-      setError("المايكروفون غير متوفر أو تم رفض الإذن.");
+      const kind = classifyMicError(err);
+      setError(kind);
       if (onNoticeKindRef.current) {
-        onNoticeKindRef.current("mic_denied", "Microphone unavailable or permission denied");
+        onNoticeKindRef.current(kind, err instanceof Error ? err.message : kind);
       }
       setIsRecording(false);
       setIsSpeaking(false);
+      // Hands-free must not spin retrying a denied/busy microphone.
+      if (isHandsFreeRef.current) {
+        isHandsFreeRef.current = false;
+        setIsHandsFree(false);
+      }
     }
   }, [
     autoStopEnabled,

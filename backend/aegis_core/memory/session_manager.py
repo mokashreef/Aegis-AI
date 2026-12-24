@@ -17,6 +17,10 @@ class SessionManager:
 
     def __init__(self, engine: Optional[DatabaseEngine] = None):
         self.engine = engine or db_engine
+        # Settings mirror lives beside this engine's database so a
+        # restart (or a second engine in tests) reads its own file.
+        db_path = getattr(self.engine, "db_path", None)
+        self.settings_file = (db_path.parent / "settings.json") if db_path else SETTINGS_FILE
         self._sync_from_file()
 
     def create_session(self, title: str = "New Conversation", metadata: Optional[Dict[str, Any]] = None) -> str:
@@ -239,28 +243,28 @@ class SessionManager:
         """Atomically mirrors user preferences to storage/settings.json for offline file persistence."""
         try:
             prefs = self.get_all_preferences()
-            SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-            tmp_file = SETTINGS_FILE.with_suffix(".tmp")
+            self.settings_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp_file = self.settings_file.with_suffix(".tmp")
             with open(tmp_file, "w", encoding="utf-8") as f:
                 json.dump(prefs, f, indent=2, ensure_ascii=False)
-            tmp_file.replace(SETTINGS_FILE)
-            logger.debug("Synchronized user settings to %s", SETTINGS_FILE)
+            tmp_file.replace(self.settings_file)
+            logger.debug("Synchronized user settings to %s", self.settings_file)
         except Exception as exc:
             logger.warning("Failed writing settings.json: %s", exc)
 
     def _sync_from_file(self) -> None:
         """Loads user preferences from storage/settings.json if present on system startup."""
-        if not SETTINGS_FILE.exists():
+        if not self.settings_file.exists():
             # Generate initial settings.json from defaults
             self._sync_to_file()
             return
         try:
-            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+            with open(self.settings_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
                 for k, v in data.items():
                     self.set_preference(k, v, sync_file=False)
-                logger.debug("Loaded user preferences from %s", SETTINGS_FILE)
+                logger.debug("Loaded user preferences from %s", self.settings_file)
         except Exception as exc:
             logger.warning("Failed reading settings.json: %s", exc)
 
@@ -274,6 +278,10 @@ DEFAULT_USER_PREFERENCES: Dict[str, Any] = {
     "default_browser": "chrome",
     "global_hotkey": "Alt+Space",
     "start_with_windows": False,
+    "wake_word_enabled": False,
+    "wake_word_model": "hey_jarvis",
+    "wake_word_threshold": 0.55,
+    "whisper_model_size": "base",
     "quick_actions": [
         {
             "id": "yt",

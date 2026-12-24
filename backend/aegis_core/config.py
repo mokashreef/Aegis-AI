@@ -54,7 +54,7 @@ class Settings(BaseSettings):
 
     # Core Application Metadata
     app_name: str = Field(default="Aegis AI", description="Application display name")
-    app_version: str = Field(default="2.0.0", description="Semantic version string")
+    app_version: str = Field(default="2.1.0", description="Semantic version string")
     debug: bool = Field(default=False, description="Debug mode toggle for verbose telemetry")
     environment: str = Field(default="development", description="Environment: development, test, production")
 
@@ -89,7 +89,7 @@ class Settings(BaseSettings):
         description="Enable free, zero-key anonymous fallback endpoints (Pollinations) if Ollama is unreachable",
     )
     first_token_timeout_seconds: float = Field(
-        default=40.0,
+        default=30.0,
         description="Max wait for the first streamed token before an honest Arabic timeout error (AEGIS_FIRST_TOKEN_TIMEOUT_SECONDS)",
     )
     # Optional BYOK OpenAI-compatible provider (never required, no key by default).
@@ -129,8 +129,12 @@ class Settings(BaseSettings):
     # Voice Pipeline
     voice_enabled: bool = Field(default=True, description="Enable voice synthesis and transcription interfaces")
     whisper_model_size: str = Field(
-        default="tiny",
-        description="Faster-Whisper model size: tiny (~75MB download, default) or base (~145MB, better Arabic) / small / medium",
+        default="base",
+        description=(
+            "Faster-Whisper model size: base (~145MB, default, better Arabic) "
+            "or tiny (~75MB, faster/weaker Arabic) / small. Downloads once in "
+            "the background; user choice in settings overrides this."
+        ),
     )
     piper_voice: str = Field(default="en_US-lessac-medium", description="Piper neural TTS voice identifier")
     wake_word_enabled: bool = Field(

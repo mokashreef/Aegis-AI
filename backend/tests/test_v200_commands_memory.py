@@ -430,16 +430,19 @@ async def test_voice_and_onboarding_status_shape():
     ) as client:
         voice = (await client.get("/api/voice/status")).json()
         assert set(voice) == {"stt", "tts", "wakeword"}
-        assert set(voice["stt"]) == {"available", "engine", "model", "reason"}
-        assert set(voice["tts"]) == {"available", "engine"}
-        assert set(voice["wakeword"]) == {"available", "reason"}
+        # v2.1.0: contracted keys plus stt_status/progress extras.
+        assert {"available", "engine", "model", "reason"} <= set(voice["stt"])
+        assert "stt_status" in voice["stt"]
+        assert {"available", "engine"} <= set(voice["tts"])
+        assert {"available", "reason"} <= set(voice["wakeword"])
         assert isinstance(voice["stt"]["available"], bool)
 
         onboarding = (await client.get("/api/onboarding/status")).json()
-        assert set(onboarding) == {
+        assert {
             "provider", "ollama_available", "ollama_models", "stt_available",
             "tts_available", "wakeword_available", "hints_ar", "hints_en",
-        }
+        } <= set(onboarding)
+        assert onboarding["recommended_model"]["id"] == "qwen2.5:1.5b"
         assert isinstance(onboarding["ollama_models"], list)
         assert isinstance(onboarding["hints_ar"], list)
         assert isinstance(onboarding["hints_en"], list)

@@ -57,7 +57,7 @@ async def test_plugin_registry_risk_interception():
     # 1. Without confirmation: should be blocked
     res_blocked = await registry.execute_tool("mock_dangerous", {}, user_confirmed=False)
     assert res_blocked.success is False
-    assert "requires explicit user confirmation" in (res_blocked.error or "")
+    assert "تأكيدك" in (res_blocked.error or "")  # v2.1.0: Arabic user reply
 
     # 2. With confirmation: should execute
     res_allowed = await registry.execute_tool("mock_dangerous", {}, user_confirmed=True)

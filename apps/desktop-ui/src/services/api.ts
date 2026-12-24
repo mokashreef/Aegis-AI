@@ -13,6 +13,8 @@ import {
   MemoryItem,
   OnboardingStatus,
   VoiceServiceStatus,
+  HealthStatus,
+  SttStatus,
 } from "../types";
 
 const API_BASE = "http://127.0.0.1:8420/api";
@@ -328,10 +330,80 @@ async function readErrorMessage(response: Response): Promise<string> {
   return `HTTP ${response.status} ${response.statusText}`.trim();
 }
 
-export async function fetchHealth(): Promise<{ version?: string; [key: string]: unknown }> {
+/**
+ * Normalize the core's `stt_status` whatever shape it arrives in (string,
+ * or object with state/status/phase + progress fields). Unknown shapes
+ * return undefined so the UI stays silent instead of guessing.
+ */
+export function parseSttStatus(raw: unknown): SttStatus | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  const obj: Record<string, unknown> =
+    typeof raw === "string" ? { state: raw } : (raw as Record<string, unknown>);
+  if (typeof obj !== "object") return undefined;
+
+  const stateRaw = obj.state ?? obj.status ?? obj.phase;
+  const state = typeof stateRaw === "string" ? stateRaw.toLowerCase() : undefined;
+
+  const num = (...keys: string[]): number | undefined => {
+    for (const k of keys) {
+      const v = obj[k];
+      if (typeof v === "number" && Number.isFinite(v)) return v;
+    }
+    return undefined;
+  };
+  let percent = num("percent", "progress_percent", "progress");
+  if (percent !== undefined && percent > 0 && percent <= 1) percent *= 100;
+  if (percent !== undefined) percent = Math.min(100, Math.max(0, percent));
+  const downloadedBytes = num(
+    "downloaded_bytes",
+    "completed_bytes",
+    "bytes_downloaded",
+    "downloaded"
+  );
+  const totalBytes = num("total_bytes", "size_bytes", "total", "size");
+  if (percent === undefined && downloadedBytes && totalBytes) {
+    percent = Math.min(100, Math.round((downloadedBytes / totalBytes) * 100));
+  }
+
+  const downloading =
+    obj.downloading === true ||
+    state === "downloading" ||
+    state === "preparing" ||
+    state === "loading" ||
+    state === "fetching";
+  const ready =
+    obj.available === true ||
+    obj.ready === true ||
+    state === "ready" ||
+    state === "available" ||
+    state === "loaded";
+
+  if (!state && !downloading && !ready && percent === undefined) return undefined;
+  return {
+    state,
+    model: typeof obj.model === "string" ? obj.model : undefined,
+    percent,
+    downloadedBytes,
+    totalBytes,
+    message:
+      typeof obj.message === "string"
+        ? obj.message
+        : typeof obj.detail === "string"
+          ? obj.detail
+          : undefined,
+    downloading: downloading && !ready,
+    ready,
+  };
+}
+
+export async function fetchHealth(): Promise<HealthStatus> {
   const response = await fetch(`${API_BASE}/health`);
   if (!response.ok) throw new Error(await readErrorMessage(response));
-  return response.json();
+  const data = await response.json();
+  return {
+    version: typeof data?.version === "string" ? data.version : undefined,
+    stt_status: parseSttStatus(data?.stt_status ?? data?.stt),
+  };
 }
 
 export async function fetchVoiceServiceStatus(): Promise<VoiceServiceStatus> {
@@ -385,6 +457,7 @@ export async function fetchOnboardingStatus(): Promise<OnboardingStatus> {
     wakeword_available: Boolean(data?.wakeword_available),
     hints_ar: Array.isArray(data?.hints_ar) ? data.hints_ar.map(String) : [],
     hints_en: Array.isArray(data?.hints_en) ? data.hints_en.map(String) : [],
+    stt_status: parseSttStatus(data?.stt_status ?? data?.stt),
   };
 }
 

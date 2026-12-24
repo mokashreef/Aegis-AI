@@ -5,7 +5,7 @@ interface AudioWaveformProps {
   statusText?: string;
   /** Live mic level 0..1 — bars follow the voice when provided. */
   level?: number;
-  tone?: "sky" | "rose" | "emerald" | "amber";
+  tone?: "sky" | "rose" | "emerald" | "amber" | "violet";
 }
 
 const TONES = {
@@ -13,6 +13,7 @@ const TONES = {
   rose: "bg-rose-400",
   emerald: "bg-emerald-400",
   amber: "bg-amber-400",
+  violet: "bg-violet-400",
 } as const;
 
 const SCALES = [0.45, 0.8, 1, 0.6, 0.9, 0.55, 0.75];

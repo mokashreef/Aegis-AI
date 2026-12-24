@@ -91,12 +91,24 @@ class PullModelRequest(BaseModel):
 
 @router.get("/health")
 async def health_check() -> Dict[str, Any]:
-    """Basic health check and daemon metadata."""
+    """Instant health check: in-memory state only, never network/model waits.
+
+    The core is ready as soon as this answers; the speech model may
+    still be downloading in the background (see stt_status/progress).
+    """
+    from aegis_core.voice.stt import stt_engine
+
+    stt = stt_engine.get_status()
     return {
         "status": "healthy",
+        "ready": True,
         "app": settings.app_name,
         "version": settings.app_version,
         "zero_api_keys_enforced": True,
+        "stt_status": stt["stt_status"],
+        "stt_progress_percent": stt["progress_percent"],
+        "stt_model": stt["model"],
+        "stt_recommended_model": stt["recommended_model"],
     }
 
 
@@ -146,6 +158,33 @@ async def pull_model(req: PullModelRequest):
     return StreamingResponse(progress_generator(), media_type="text/event-stream")
 
 
+@router.get("/models/recommended")
+async def recommended_model() -> Dict[str, Any]:
+    """The one small model we recommend (best Arabic/size) + pull status."""
+    from aegis_core.ai_runtime.model_pull import RECOMMENDED_OLLAMA_MODEL_INFO, model_pull_manager
+
+    return {"recommended": RECOMMENDED_OLLAMA_MODEL_INFO, "pull": model_pull_manager.get_status()}
+
+
+@router.post("/models/recommended/pull")
+async def pull_recommended_model() -> Dict[str, Any]:
+    """One-step optional download of qwen2.5:1.5b in the background.
+
+    Returns immediately; poll GET /models/recommended/pull/status.
+    Never blocks health/chat and is never mandatory.
+    """
+    from aegis_core.ai_runtime.model_pull import start_recommended_pull
+
+    return await start_recommended_pull()
+
+
+@router.get("/models/recommended/pull/status")
+async def recommended_pull_status() -> Dict[str, Any]:
+    from aegis_core.ai_runtime.model_pull import model_pull_manager
+
+    return model_pull_manager.get_status()
+
+
 @router.get("/models")
 async def list_available_models() -> Dict[str, Any]:
     """Lists models available via local Ollama and zero-cost providers."""
@@ -188,6 +227,10 @@ async def post_chat(req: ChatRequest) -> Dict[str, Any]:
             return {
                 "session_id": session_id,
                 "content": event.get("full_content", "".join(chunks)),
+                "plan": event.get("plan"),
+                "step_results": event.get("step_results"),
+                "latency_ms": event.get("latency_ms"),
+                "first_token_ms": event.get("first_token_ms"),
             }
 
     return {"session_id": session_id, "content": "".join(chunks)}
@@ -222,42 +265,80 @@ async def get_available_voices() -> List[Dict[str, Any]]:
 
 @router.post("/voice/transcribe")
 async def transcribe_audio(file: UploadFile = File(...)) -> Dict[str, Any]:
-    """Transcribes uploaded microphone audio using local Faster-Whisper."""
+    """Transcribes uploaded microphone audio using local Faster-Whisper.
+
+    Never hangs on a model download: while the model prepares in the
+    background this returns a clear Arabic error with progress. The
+    transcript is returned as both ``text`` and ``transcript``.
+    """
+    from aegis_core.voice.stt import STTUnavailableError, stt_engine
+
     cache_dir = settings.storage_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     temp_path = cache_dir / f"upload_{file.filename or 'input.webm'}"
+    stt_status = stt_engine.get_status()
 
     try:
         content = await file.read()
         if not content:
-            return {"text": "", "length": 0, "success": True, "empty": True, "notice": "Audio payload empty."}
+            notice_ar = (
+                "ما وصلني صوت من الميكروفون. تأكد إن الميكروفون موصول وإن إذنه مفعّل "
+                "للتطبيق، وبعدها جرّب التسجيل مرة ثانية."
+            )
+            return {
+                "text": "", "transcript": "", "length": 0, "success": False,
+                "empty": True, "error": notice_ar, "error_ar": notice_ar,
+                "error_en": "No audio arrived from the microphone. Check it is connected and permitted, then record again.",
+                "stt_status": stt_status["stt_status"],
+                "stt_progress_percent": stt_status["progress_percent"],
+            }
         temp_path.write_bytes(content)
-        detailed = getattr(
-            voice_controller, "transcribe_audio_file_detailed", None
-        )
+        detailed = getattr(voice_controller, "transcribe_audio_file_detailed", None)
         if callable(detailed):
             result = await detailed(temp_path)
             text = result.get("text", "")
+            notice_ar = None
+            if not text:
+                notice_ar = (
+                    "سمعت التسجيل بس ما طلع منه كلام واضح. قرّب من الميكروفون، "
+                    "تأكد إنه مو مكتوم، وجرّب جملة أقصر وأوضح."
+                )
             return {
                 "text": text,
+                "transcript": text,
                 "length": len(text),
                 "success": True,
                 "empty": len(text) == 0,
+                "notice_ar": notice_ar,
                 "language": result.get("language"),
                 "language_probability": result.get("language_probability"),
                 "duration": result.get("duration"),
+                "stt_status": "ready",
+                "stt_model": stt_engine.model_size,
             }
         text = await voice_controller.transcribe_audio_file(temp_path)
         return {
-            "text": text,
-            "length": len(text),
-            "success": True,
-            "empty": len(text) == 0,
-            "language": None,
+            "text": text, "transcript": text, "length": len(text),
+            "success": True, "empty": len(text) == 0, "language": None,
+        }
+    except STTUnavailableError as exc:
+        logger.error("Audio upload transcription unavailable: %s", exc.message_ar)
+        fresh = stt_engine.get_status()
+        return {
+            "text": "", "transcript": "", "success": False,
+            "error": exc.message_ar, "error_ar": exc.message_ar, "error_en": exc.message_en,
+            "stt_status": fresh["stt_status"],
+            "stt_progress_percent": fresh["progress_percent"],
         }
     except Exception as exc:
         logger.error("Audio upload transcription failed: %s", exc)
-        return {"text": "", "error": str(exc), "success": False}
+        error_ar = "تعذر تحويل الصوت إلى نص حالياً. جرّب تسجيلاً أوضح أو اكتب طلبك."
+        return {
+            "text": "", "transcript": "", "success": False,
+            "error": error_ar, "error_ar": error_ar,
+            "error_en": "Could not transcribe the audio right now. Try a clearer recording or type instead.",
+            "stt_status": stt_engine.get_status()["stt_status"],
+        }
     finally:
         if temp_path.exists():
             try:
@@ -298,23 +379,33 @@ async def get_wakeword_status() -> Dict[str, Any]:
 
 @router.post("/voice/wakeword/toggle")
 async def toggle_wakeword_listener() -> Dict[str, Any]:
-    """Toggles active wake word detection on or off."""
-    if wake_word_listener.is_running():
-        wake_word_listener.stop()
-    else:
-        wake_word_listener.start()
-    return wake_word_listener.get_status()
+    """Toggle wake word; persisted, non-blocking, honest state returned."""
+    from aegis_core.settings_service import settings_snapshot, update_settings
+
+    current = bool(session_manager.get_preference("wake_word_enabled", False))
+    update_settings({"wake_word_enabled": not current})
+    status = wake_word_listener.get_status()
+    status["settings"] = settings_snapshot()
+    return status
 
 
 @router.post("/voice/wakeword/config")
 async def update_wakeword_config(req: Dict[str, Any]) -> Dict[str, Any]:
-    """Updates model or sensitivity for the wake word engine."""
-    wake_word = req.get("wake_word")
-    confidence = req.get("confidence_threshold")
-    if wake_word:
-        wake_word_listener.wake_word = wake_word
-    if confidence is not None:
-        wake_word_listener.confidence_threshold = float(confidence)
+    """Update wake word model/sensitivity; persisted + applied immediately."""
+    from aegis_core.settings_service import SettingsValidationError, update_settings
+
+    updates: Dict[str, Any] = {}
+    if req.get("wake_word"):
+        updates["wake_word_model"] = req["wake_word"]
+    if req.get("confidence_threshold") is not None:
+        updates["wake_word_threshold"] = req["confidence_threshold"]
+    if req.get("enabled") is not None:
+        updates["wake_word_enabled"] = bool(req["enabled"])
+    if updates:
+        try:
+            update_settings(updates)
+        except SettingsValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
     return wake_word_listener.get_status()
 
 
@@ -324,57 +415,25 @@ async def update_wakeword_config(req: Dict[str, Any]) -> Dict[str, Any]:
 
 @router.get("/settings")
 async def get_user_settings() -> Dict[str, Any]:
-    """Retrieves all user personalization settings, hotkey state, and startup configuration."""
-    from aegis_core.desktop.hotkey import PRESET_HOTKEYS, hotkey_manager
-    from aegis_core.desktop.startup import WindowsStartupManager
-    from aegis_core.memory.session_manager import session_manager
+    """Persisted settings + actual live state (desired vs running)."""
+    from aegis_core.settings_service import settings_snapshot
 
-    prefs = session_manager.get_all_preferences()
-    prefs["start_with_windows"] = WindowsStartupManager.is_enabled()
-    prefs["wake_word_enabled"] = wake_word_listener.is_running()
-    prefs["active_hotkey"] = hotkey_manager.current_hotkey
-    prefs["preset_hotkeys"] = PRESET_HOTKEYS
-    return prefs
+    return settings_snapshot()
 
 
 @router.post("/settings")
 async def update_user_settings(req: Dict[str, Any]) -> Dict[str, Any]:
-    """Updates user personalization settings and executes system side-effects."""
-    from aegis_core.desktop.startup import WindowsStartupManager
-    from aegis_core.memory.session_manager import session_manager
+    """Validate -> persist (SQLite, survives restart) -> apply immediately.
 
-    # 1. Update persisted preferences
-    updated = session_manager.update_preferences(req)
+    Unknown keys/invalid values are rejected (400, Arabic reason)
+    instead of being saved as fake options.
+    """
+    from aegis_core.settings_service import SettingsValidationError, update_settings
 
-    # 2. Side-effect: Windows startup
-    if "start_with_windows" in req:
-        if req["start_with_windows"]:
-            WindowsStartupManager.enable()
-        else:
-            WindowsStartupManager.disable()
-        updated["start_with_windows"] = WindowsStartupManager.is_enabled()
-
-    # 3. Side-effect: TTS default voice
-    if "tts_voice" in req and req["tts_voice"]:
-        tts_engine.default_voice = req["tts_voice"]
-
-    # 4. Side-effect: Wake word state
-    if "wake_word_enabled" in req:
-        should_run = bool(req["wake_word_enabled"])
-        if should_run and not wake_word_listener.is_running():
-            wake_word_listener.start()
-        elif not should_run and wake_word_listener.is_running():
-            wake_word_listener.stop()
-        updated["wake_word_enabled"] = wake_word_listener.is_running()
-
-    # 5. Side-effect: Dynamic Hotkey configuration
-    if "global_hotkey" in req and req["global_hotkey"]:
-        from aegis_core.desktop.hotkey import hotkey_manager
-
-        hotkey_manager.set_hotkey(req["global_hotkey"])
-        updated["active_hotkey"] = hotkey_manager.current_hotkey
-
-    return updated
+    try:
+        return update_settings(req)
+    except SettingsValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/desktop/hotkey")
@@ -396,20 +455,22 @@ async def update_desktop_hotkey(req: Dict[str, Any]) -> Dict[str, Any]:
     """Dynamically updates the global hotkey and persists user preference."""
     new_hotkey = req.get("hotkey")
     if not new_hotkey:
-        raise HTTPException(status_code=400, detail="Field 'hotkey' is required.")
+        raise HTTPException(status_code=400, detail="لازم تبعت قيمة الاختصار (hotkey).")
 
     from aegis_core.desktop.hotkey import hotkey_manager
     from aegis_core.memory.session_manager import session_manager
 
-    ok = hotkey_manager.set_hotkey(new_hotkey)
-    if not ok:
-        raise HTTPException(status_code=400, detail=f"Failed to parse or register hotkey: {new_hotkey}")
+    from aegis_core.settings_service import SettingsValidationError, update_settings
 
-    session_manager.set_preference("global_hotkey", new_hotkey)
+    try:
+        update_settings({"global_hotkey": new_hotkey})
+    except SettingsValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return {
         "success": True,
         "hotkey": hotkey_manager.current_hotkey,
-        "message": f"Global shortcut updated to {hotkey_manager.current_hotkey}.",
+        "message": f"تم تحديث الاختصار العام إلى {hotkey_manager.current_hotkey} وانحفظ.",
+        "message_en": f"Global shortcut updated to {hotkey_manager.current_hotkey} and saved.",
     }
 
 
@@ -697,6 +758,90 @@ async def reload_community_plugins() -> Dict[str, Any]:
 
 
 # -------------------------------------------------------------
+# v2.1.0: teachable routines (known commands only, SQLite)
+# -------------------------------------------------------------
+
+class RoutineSaveRequest(BaseModel):
+    name: str = Field(description="Routine name, e.g. صباحي")
+    commands: List[str] = Field(description="Ordered known commands, e.g. ['افتح كروم', 'صوّر الشاشة']")
+
+
+class RoutineRunRequest(BaseModel):
+    user_confirmed: bool = Field(default=False, description="Confirm sensitive steps")
+
+
+@router.get("/routines")
+async def list_routines() -> Dict[str, Any]:
+    from aegis_core.automation.routines import get_routine_store
+
+    routines = get_routine_store().list()
+    return {"routines": routines, "count": len(routines)}
+
+
+@router.post("/routines")
+async def save_routine(req: RoutineSaveRequest) -> Dict[str, Any]:
+    from aegis_core.automation.routines import get_routine_store
+
+    try:
+        saved = get_routine_store().save(req.name, req.commands)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"saved": True, "routine": saved,
+            "message_ar": f"تم حفظ روتين «{saved['name']}» ({len(saved['steps'])} خطوات)."}
+
+
+@router.delete("/routines/{name}")
+async def delete_routine(name: str) -> Dict[str, Any]:
+    from aegis_core.automation.routines import get_routine_store
+
+    deleted = get_routine_store().delete(name)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"ما لقيت روتين باسم «{name}».")
+    return {"deleted": True, "name": name, "message_ar": f"تم حذف روتين «{name}»."}
+
+
+@router.post("/routines/{name}/run")
+async def run_routine(name: str, req: RoutineRunRequest) -> Dict[str, Any]:
+    """Run a routine: visible plan + per-step results; sensitive steps
+    need user_confirmed=true before anything executes."""
+    from aegis_core.automation.routines import (
+        execute_steps_events,
+        get_routine_store,
+        plan_event,
+        summarize_results,
+    )
+
+    routine = get_routine_store().get(name)
+    if routine is None:
+        raise HTTPException(status_code=404, detail=f"ما عندي روتين باسم «{name}».")
+    events: List[Dict[str, Any]] = []
+    done: Dict[str, Any] = {}
+    async for event in execute_steps_events(
+        plugin_registry, routine["steps"],
+        user_confirmed=req.user_confirmed, language="ar",
+        title_ar=f"تشغيل روتين «{routine['name']}»:",
+        title_en=f"Running routine '{routine['name']}':",
+    ):
+        if event.get("type") == "steps_done":
+            done = event
+        else:
+            events.append(event)
+    results = done.get("results", [])
+    return {
+        "routine": routine["name"],
+        "plan": plan_event(routine["steps"], f"روتين «{routine['name']}»", routine["name"])["steps"],
+        "needs_confirmation": bool(done.get("needs_confirmation")),
+        "executed": bool(done.get("executed")),
+        "step_results": [
+            {k: entry[k] for k in ("index", "command", "tool_name", "success", "message", "error")}
+            for entry in results
+        ],
+        "summary_ar": summarize_results(results, len(routine["steps"]), language="ar") if results else None,
+        "events": events,
+    }
+
+
+# -------------------------------------------------------------
 # v2.0.0: searchable/deletable local memory + voice/onboarding status
 # -------------------------------------------------------------
 
@@ -750,14 +895,30 @@ def _fallback_voice_status() -> Dict[str, Any]:
         stt_model = getattr(stt_engine, "model_size", stt_model)
     except Exception:
         pass
+    try:
+        from aegis_core.voice.stt import stt_engine as _stt_engine
+
+        _stt_full = _stt_engine.get_status()
+    except Exception:
+        _stt_full = {}
     if not stt_package:
         stt = {"available": False, "engine": "faster-whisper", "model": stt_model,
-               "reason": "حزمة faster-whisper غير مثبتة (ثبّت requirements-voice.txt)."}
+               "reason": "محرك التعرف على الصوت غير متوفر في هذه النسخة؛ الكتابة شغالة عادي."}
     elif stt_loaded:
         stt = {"available": True, "engine": "faster-whisper", "model": stt_model, "reason": None}
     else:
         stt = {"available": True, "engine": "faster-whisper", "model": stt_model,
-               "reason": "الموديل بينحمّل عند أول استخدام صوتي."}
+               "reason": "موديل التعرف على الصوت عم يتجهز بالخلفية؛ جرّب التسجيل بعد شوي."}
+    stt.update({
+        "stt_status": _stt_full.get("stt_status"),
+        "progress_percent": _stt_full.get("progress_percent"),
+        "download_progress_percent": _stt_full.get("download_progress_percent"),
+        "recommended_model": _stt_full.get("recommended_model"),
+        "recommended_model_note_ar": _stt_full.get("recommended_model_note_ar"),
+        "model_options": _stt_full.get("model_options"),
+        "loaded": stt_loaded,
+        "state": _stt_full.get("state"),
+    })
 
     edge_tts = importlib.util.find_spec("edge_tts") is not None
     piper_ready = False
@@ -821,10 +982,8 @@ async def _voice_status() -> Dict[str, Any]:
                 if isinstance(incoming, dict):
                     merged = dict(fallback[section])
                     merged.update({k: v for k, v in incoming.items() if v is not None})
-                    # Keep the exact contracted keys for stt/tts/wakeword.
-                    fallback[section] = {
-                        key: merged.get(key) for key in fallback[section]
-                    }
+                    # Keep contracted keys AND extras (stt_status/progress…).
+                    fallback[section] = merged
     except Exception as exc:
         logger.debug("voice.status unavailable, using direct checks: %s", exc)
     return fallback
@@ -898,10 +1057,18 @@ async def _onboarding_status() -> Dict[str, Any]:
         if hint not in hints_en:
             hints_en.append(hint)
 
+    from aegis_core.ai_runtime.model_pull import RECOMMENDED_OLLAMA_MODEL_INFO, model_pull_manager
+
     return {
         "provider": provider,
         "ollama_available": ollama_available,
         "ollama_models": ollama_models,
+        "ollama_needs_model": bool(ollama_available and not ollama_models),
+        "recommended_model": RECOMMENDED_OLLAMA_MODEL_INFO,
+        "model_pull": model_pull_manager.get_status(),
+        "model_pull_endpoint": "/api/models/recommended/pull",
+        "stt_status": voice["stt"].get("stt_status"),
+        "stt_progress_percent": voice["stt"].get("progress_percent"),
         "stt_available": bool(voice["stt"]["available"]),
         "tts_available": bool(voice["tts"]["available"]),
         "wakeword_available": bool(voice["wakeword"]["available"]),

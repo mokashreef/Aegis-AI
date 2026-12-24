@@ -16,6 +16,33 @@ from aegis_core.utils.logger import logger
 
 MAX_OCR_LINES = 12
 MAX_LINE_CHARS = 140
+MAX_SUMMARY_LINES = 5
+
+
+def _app_name_from_title(title: str) -> str:
+    """Best-effort app name from a window title ('Doc - Word' -> 'Word').
+
+    Only splits on separators Windows apps actually use; returns '' when
+    the title carries no app segment. Never invents an app.
+    """
+    for sep in (" - ", " – ", " — ", " | "):
+        if sep in title:
+            tail = title.rsplit(sep, 1)[-1].strip()
+            if tail and len(tail) <= 60:
+                return tail
+    return ""
+
+
+def build_summary(title: str, lines: List[str]) -> str:
+    """Short structured Arabic summary from evidence only."""
+    app = _app_name_from_title(title) if title else ""
+    parts: List[str] = []
+    if title:
+        parts.append(f"النافذة النشطة: «{title}»" + (f" (التطبيق: {app})" if app else "") + ".")
+    highlights = [ln for ln in lines if ln.strip()][:MAX_SUMMARY_LINES]
+    if highlights:
+        parts.append("أبرز ما يظهر على الشاشة:\n" + "\n".join(f"• {ln}" for ln in highlights))
+    return "\n".join(parts)
 
 
 def _active_window_title() -> str:
@@ -63,6 +90,9 @@ async def describe_screen(query: str = "", target: str = "full") -> Dict[str, An
             "ocr_text": "",
             "lines": [],
             "screenshot_path": None,
+            "summary": "",
+            "app_name": "",
+            "thumbnail_base64": None,
             "latency_ms": round((time.perf_counter() - start) * 1000, 2),
         }
 
@@ -86,15 +116,13 @@ async def describe_screen(query: str = "", target: str = "full") -> Dict[str, An
         logger.debug("Screen OCR failed during describe: %s", exc)
         ocr_error = "تعذرت قراءة النص من الشاشة."
 
-    parts: List[str] = []
-    if title:
-        parts.append(f"النافذة النشطة: «{title}».")
-    if lines:
-        parts.append("النص الظاهر على الشاشة:\n" + "\n".join(f"• {line}" for line in lines))
-    elif ocr_error:
-        parts.append(f"أخدت لقطة الشاشة بس {ocr_error}")
-    else:
-        parts.append("أخدت لقطة الشاشة، بس ما في نص مقروء ظاهر عليها (ممكن صورة أو فيديو).")
+    summary = build_summary(title, lines)
+    parts: List[str] = [summary] if summary else []
+    if not lines:
+        if ocr_error:
+            parts.append(f"أخدت لقطة الشاشة بس {ocr_error}")
+        else:
+            parts.append("أخدت لقطة الشاشة، بس ما في نص مقروء ظاهر عليها (ممكن صورة أو فيديو).")
     if language_warning:
         parts.append("تنبيه: " + language_warning)
 
@@ -108,6 +136,9 @@ async def describe_screen(query: str = "", target: str = "full") -> Dict[str, An
         "ocr_text": ocr_text,
         "lines": lines,
         "screenshot_path": cap.get("path"),
+        "summary": summary,
+        "app_name": _app_name_from_title(title) if title else "",
+        "thumbnail_base64": cap.get("thumbnail_base64"),
         "resolution": f"{cap.get('width')}x{cap.get('height')}" if cap.get("width") else None,
         "latency_ms": round((time.perf_counter() - start) * 1000, 2),
     }

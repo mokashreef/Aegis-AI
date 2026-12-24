@@ -214,6 +214,9 @@ class WakeWordListener:
         self.cooldown_seconds = cooldown_seconds
 
         self._is_running = False
+        self._desired_enabled = False
+        self._starting = False
+        self._start_thread: Optional[threading.Thread] = None
         self._thread: Optional[threading.Thread] = None
         self._audio_queue: queue.Queue = queue.Queue(maxsize=50)
         self._callbacks: List[Callable[[str, float], None]] = []
@@ -229,18 +232,46 @@ class WakeWordListener:
     def is_running(self) -> bool:
         return self._is_running
 
+    def set_threshold(self, threshold: float) -> float:
+        """Sensitivity: lower = more sensitive. Clamped to [0.1, 0.95]."""
+        self.confidence_threshold = max(0.1, min(0.95, float(threshold)))
+        return self.confidence_threshold
+
     def set_enabled(self, enabled: bool) -> Dict[str, object]:
-        """Toggle wake word on/off; returns the honest status either way."""
-        if enabled and not self._is_running:
-            self.start()
-        elif not enabled and self._is_running:
+        """Toggle wake word on/off without blocking the caller.
+
+        Enabling may download models on first use, so it runs in a
+        background thread; status reports state=starting until the
+        microphone loop is actually listening (or error with reason).
+        """
+        self._desired_enabled = bool(enabled)
+        if enabled and not self._is_running and not self._starting:
+            self._starting = True
+            self.last_error_ar = self.last_error_en = None
+
+            def _start() -> None:
+                try:
+                    self.start()
+                finally:
+                    self._starting = False
+
+            self._start_thread = threading.Thread(
+                target=_start, name="AegisWakeWordStart", daemon=True
+            )
+            self._start_thread.start()
+        elif not enabled:
             self.stop()
         return self.get_status()
+
+    @property
+    def desired_enabled(self) -> bool:
+        return self._desired_enabled
 
     def start(self) -> bool:
         """Starts background audio capture and wake-word listening loop."""
         if self._is_running:
             return True
+        self._desired_enabled = True
 
         if not SOUNDDEVICE_AVAILABLE:
             self.last_error_ar = "مكتبة الميكروفون (sounddevice) غير متوفرة في هذه النسخة؛ استخدم زر التحدث."
@@ -264,6 +295,7 @@ class WakeWordListener:
 
     def stop(self) -> None:
         """Stops the listening thread and releases the audio stream."""
+        self._desired_enabled = False
         if not self._is_running:
             return
 
@@ -334,8 +366,22 @@ class WakeWordListener:
                             self._dispatch_detection(max_keyword, max_score)
                             self.engine.reset_state()
         except Exception as exc:
-            self.last_error_ar = "تعذر فتح الميكروفون لكلمة التنبيه؛ تحقق من إذن الميكروفون أو استخدم زر التحدث."
-            self.last_error_en = "Could not open the microphone for wake word; check mic permission or use push-to-talk."
+            detail = str(exc).lower()
+            if any(word in detail for word in ("permission", "access", "denied", "not allowed")):
+                self.last_error_ar = (
+                    "إذن الميكروفون مرفوض لكلمة التنبيه. فعّله من إعدادات ويندوز ← الخصوصية "
+                    "← الميكروفون، أو استخدم زر التحدث."
+                )
+                self.last_error_en = (
+                    "Microphone permission denied for wake word. Allow it in Windows "
+                    "Settings > Privacy > Microphone, or use push-to-talk."
+                )
+            elif any(word in detail for word in ("no default", "no input", "device", "not found")):
+                self.last_error_ar = "ما لقيت ميكروفون متاح لكلمة التنبيه؛ وصّل ميكروفون أو استخدم زر التحدث."
+                self.last_error_en = "No microphone available for wake word; connect one or use push-to-talk."
+            else:
+                self.last_error_ar = "تعذر فتح الميكروفون لكلمة التنبيه؛ تحقق من إذن الميكروفون أو استخدم زر التحدث."
+                self.last_error_en = "Could not open the microphone for wake word; check mic permission or use push-to-talk."
             logger.warning("Wake word audio input stream closed or unavailable: %s", exc)
         finally:
             self._is_running = False
@@ -367,10 +413,37 @@ class WakeWordListener:
             reason_ar, reason_en = self.last_error_ar, self.last_error_en
         else:
             reason_ar, reason_en = WAKEWORD_ENGLISH_ONLY_AR, WAKEWORD_ENGLISH_ONLY_EN
+        if self._is_running:
+            state = "listening"
+        elif self._starting:
+            state = "starting"
+        elif self._desired_enabled and self.last_error_ar:
+            state = "error"
+        else:
+            state = "disabled"
         return {
             "available": available,
-            "enabled": self._is_running,
+            "enabled": self._desired_enabled,
+            "desired_enabled": self._desired_enabled,
             "is_running": self._is_running,
+            "state": state,
+            "starting": self._starting,
+            "last_error_ar": self.last_error_ar,
+            "last_error_en": self.last_error_en,
+            "arabic_wake_word": {
+                "available": False,
+                "reason_ar": (
+                    "لا يوجد موديل نداء عربي مجاني جاهز للتشغيل المحلي الموثوق، "
+                    "وما رح نوعد فيه. البدائل الشغالة: زر التحدث، والاختصار العام، "
+                    "وكلمة التنبيه الإنجليزية hey_jarvis اختياراً."
+                ),
+                "reason_en": (
+                    "No ready free Arabic wake-word model exists for reliable local "
+                    "use, and we will not promise one. Working alternatives: "
+                    "push-to-talk, the global hotkey, and optional English hey_jarvis."
+                ),
+                "alternatives": ["push_to_talk", "global_hotkey", "hey_jarvis"],
+            },
             "active_model": self.wake_word,
             "available_models": list(self.engine._classifiers.keys()),
             "confidence_threshold": self.confidence_threshold,

@@ -57,6 +57,33 @@ export interface VoiceServiceStatus {
   wakeword: { available: boolean; reason?: string };
 }
 
+/**
+ * Speech-model state as reported by the core in GET /api/health
+ * (`stt_status`) and possibly onboarding status. Every field is optional:
+ * the UI only ever shows what the core actually reported (a percent is
+ * shown only when the core sent one — never invented).
+ */
+export interface SttStatus {
+  /** Raw state string from the core, e.g. "downloading" | "ready". */
+  state?: string;
+  model?: string;
+  /** 0..100, only when the core reported real progress. */
+  percent?: number;
+  downloadedBytes?: number;
+  totalBytes?: number;
+  message?: string;
+  /** Derived: the core says the voice model is still being fetched/prepared. */
+  downloading: boolean;
+  /** Derived: the core says speech recognition is usable. */
+  ready: boolean;
+}
+
+/** GET /api/health (only the fields the UI consumes). */
+export interface HealthStatus {
+  version?: string;
+  stt_status?: SttStatus;
+}
+
 /** GET /api/onboarding/status (v2 contract). */
 export interface OnboardingStatus {
   provider?: string;
@@ -67,6 +94,7 @@ export interface OnboardingStatus {
   wakeword_available: boolean;
   hints_ar: string[];
   hints_en: string[];
+  stt_status?: SttStatus;
 }
 
 /** One row from GET /api/memory/search. */
@@ -192,6 +220,8 @@ export interface UserSettings {
   preset_hotkeys?: PresetHotkey[];
   start_with_windows: boolean;
   wake_word_enabled?: boolean;
+  /** Whisper model size the user picked (e.g. "base"); core may reject it. */
+  stt_model?: string;
   quick_actions: QuickActionItem[];
 }
 

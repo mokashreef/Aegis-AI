@@ -43,8 +43,11 @@ class AIRuntimeRouter:
                 return byok
             logger.warning("Configured BYOK provider is unreachable; trying free fallback.")
 
-        # 3. Free zero-key fallback
-        if settings.enable_cloud_fallback and await self.pollinations.is_available():
+        # 3. Free zero-key fallback. No availability probe here: probing
+        # the cloud endpoint before every reply added up to ~2s to the
+        # first token. If it is down, streaming errors honestly and the
+        # planner's first-token deadline applies.
+        if settings.enable_cloud_fallback:
             logger.info("Local Ollama has no models or is offline. Using emergency fallback (Pollinations AI).")
             return self.pollinations
 
@@ -55,12 +58,18 @@ class AIRuntimeRouter:
         return self.ollama
 
     async def get_system_status(self) -> Dict[str, Any]:
-        """Returns health telemetry for AI runtime providers."""
-        ollama_health = await self.ollama.probe_health()
+        """Returns health telemetry for AI runtime providers (probes in parallel)."""
+        import asyncio
+
         byok = getattr(self, "openai_compatible", None)
         byok_configured = bool(byok is not None and getattr(byok, "configured", False))
-        byok_ok = bool(byok_configured and await byok.is_available())
-        pollinations_ok = await self.pollinations.is_available()
+
+        async def _byok_ok() -> bool:
+            return bool(byok_configured and await byok.is_available())
+
+        ollama_health, byok_ok, pollinations_ok = await asyncio.gather(
+            self.ollama.probe_health(), _byok_ok(), self.pollinations.is_available()
+        )
 
         if ollama_health["status"] == "ready":
             active_provider = "ollama"
@@ -108,13 +117,9 @@ class AIRuntimeRouter:
         if needs_model and not settings.enable_cloud_fallback:
             yield LLMChunk(
                 delta=(
-                    "⚠️ **لا يوجد موديل ذكاء محلي مثبت.**\n\n"
-                    "Ollama يعمل لكن بلا موديلات. نزّل موديلاً صغيراً مجانياً (مرة واحدة، ~1GB) "
-                    "من زر **Install Model** أو بالأمر:\n"
-                    "```\nollama run qwen2.5:1.5b\n```\n"
-                    "أو فعّل المزود المجاني الاحتياطي، أو أضف مزود BYOK اختيارياً من الإعدادات.\n\n"
-                    "**No local AI model installed.** Ollama is running with zero models; "
-                    "install qwen2.5:1.5b once, enable the free fallback, or add an optional BYOK provider."
+                    "لا يوجد موديل ذكاء محلي مثبت. Ollama شغال بس بلا موديلات. "
+                    "قلي «نزّل موديل الذكاء المحلي» وبنزّل qwen2.5:1.5b (~1GB، مرة واحدة) "
+                    "بالخلفية، أو فعّل المزود المجاني الاحتياطي من الإعدادات."
                 ),
                 provider="system",
                 model="none",
@@ -184,11 +189,8 @@ class AIRuntimeRouter:
                 and settings.enable_cloud_fallback
                 and not yielded_any_token
             ):
-                yield LLMChunk(
-                    delta="*[المزود الأساسي غير متاح؛ أتصل بالمزود المجاني الاحتياطي...]*\n\n",
-                    provider="pollinations",
-                    model="openai",
-                )
+                # No raw provider notice in the reply text; the chunk
+                # metadata (provider/model) carries that for the UI.
                 async for chunk in self.pollinations.generate_stream(
                     messages=effective_messages,
                     model="openai",

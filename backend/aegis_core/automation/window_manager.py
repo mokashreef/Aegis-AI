@@ -119,7 +119,7 @@ class WindowManager:
         """Finds and focuses the best matching open application window."""
         windows = cls.list_windows()
         if not windows:
-            return {"success": False, "error": "No open application windows found."}
+            return {"success": False, "error": "ما في نوافذ تطبيقات مفتوحة."}
 
         clean_query = title_query.lower().strip()
         best_match: Optional[Dict[str, Any]] = None
@@ -147,7 +147,7 @@ class WindowManager:
 
         return {
             "success": False,
-            "error": f"No active window matching '{title_query}' found.",
+            "error": f"ما لقيت نافذة مفتوحة باسم «{title_query}».",
         }
 
     @staticmethod
@@ -244,11 +244,11 @@ class WindowManager:
         with optional side snapping ('left', 'right', 'top', 'bottom', 'maximize', 'center').
         """
         if os.name != "nt":
-            return {"success": False, "error": "Multi-monitor management is only supported on Windows."}
+            return {"success": False, "error": "إدارة الشاشات المتعددة متاحة على ويندوز فقط."}
 
         monitors = cls.get_monitors()
         if not monitors:
-            return {"success": False, "error": "No display monitors detected."}
+            return {"success": False, "error": "ما اكتشفت أي شاشة متصلة."}
 
         target_mon = None
         for m in monitors:
@@ -259,7 +259,7 @@ class WindowManager:
         if not target_mon:
             return {
                 "success": False,
-                "error": f"Monitor {monitor_index} not found. Available monitors: {len(monitors)}.",
+                "error": f"الشاشة {monitor_index} غير موجودة؛ الشاشات المتاحة: {len(monitors)}.",
                 "available_monitors": [m["name"] for m in monitors],
             }
 
@@ -270,7 +270,7 @@ class WindowManager:
                 target_hwnd = fg["hwnd"]
 
         if not target_hwnd:
-            return {"success": False, "error": "No active window found to move."}
+            return {"success": False, "error": "ما في نافذة نشطة حتى أنقلها."}
 
         user32 = ctypes.windll.user32
         work = target_mon["work_area"]
@@ -355,7 +355,7 @@ class WindowManager:
             return cls.move_window_to_monitor(monitor_index=monitor, side=side, hwnd=hwnd)
 
         if os.name != "nt":
-            return {"success": False, "error": "Snapping is only supported on Windows."}
+            return {"success": False, "error": "ترتيب النوافذ على الجوانب متاح على ويندوز فقط."}
 
         user32 = ctypes.windll.user32
         target_hwnd = hwnd
@@ -365,7 +365,7 @@ class WindowManager:
                 target_hwnd = fg["hwnd"]
 
         if not target_hwnd:
-            return {"success": False, "error": "No active window found to snap."}
+            return {"success": False, "error": "ما في نافذة نشطة حتى أرتبها."}
 
         clean_side = side.lower().strip()
 
@@ -385,7 +385,7 @@ class WindowManager:
         info = MONITORINFO()
         info.cbSize = ctypes.sizeof(MONITORINFO)
         if not user32.GetMonitorInfoW(hmonitor, ctypes.byref(info)):
-            return {"success": False, "error": "Failed to get monitor coordinates."}
+            return {"success": False, "error": "ما قدرت أقرأ إحداثيات الشاشة."}
 
         work = info.rcWork
         work_x = work.left
@@ -422,7 +422,7 @@ class WindowManager:
                 "bounds": {"x": x, "y": y, "w": w, "h": h},
             }
 
-        return {"success": False, "error": f"Unknown snap direction '{side}'."}
+        return {"success": False, "error": f"اتجاه ترتيب غير معروف: {side}."}
 
     @classmethod
     def switch_virtual_desktop(cls, target: Union[str, int]) -> Dict[str, Any]:
@@ -431,7 +431,7 @@ class WindowManager:
         Supports: 'next', 'prev', 'new', 'close', 'task_view', or integer desktop index.
         """
         if os.name != "nt":
-            return {"success": False, "error": "Virtual desktops are only supported on Windows."}
+            return {"success": False, "error": "أسطح المكتب الافتراضية متاحة على ويندوز فقط."}
 
         user32 = ctypes.windll.user32
         action_str = str(target).lower().strip()
@@ -515,4 +515,4 @@ class WindowManager:
                 "current_desktop": target_num,
             }
         except ValueError:
-            return {"success": False, "error": f"Invalid virtual desktop target: '{target}'"}
+            return {"success": False, "error": f"هدف سطح مكتب افتراضي غير صالح: {target}."}

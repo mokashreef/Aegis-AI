@@ -22,8 +22,23 @@ import {
   Circle,
   Sun,
   Monitor,
+  Wrench,
+  Cpu,
+  Download,
+  Mic,
+  Radio,
 } from "lucide-react";
-import { UserSettings, VoiceCatalogItem, QuickActionItem, InstallerStatus } from "../types";
+import {
+  AIRuntimeStatus,
+  OnboardingStatus,
+  PullProgress,
+  UserSettings,
+  VoiceCatalogItem,
+  QuickActionItem,
+  InstallerStatus,
+  VoiceServiceStatus,
+  WakeWordStatus,
+} from "../types";
 import {
   fetchVoiceCatalog,
   playVoicePreview,
@@ -33,7 +48,15 @@ import {
   buildOneClickInstaller,
   openInstallerFolder,
   launchInstaller,
+  fetchVoiceServiceStatus,
+  fetchOnboardingStatus,
+  pullModelStream,
+  fetchWakeWordStatus,
+  toggleWakeWord,
+  configureWakeWord,
 } from "../services/api";
+import { Lang, STRINGS } from "../i18n";
+import { ShortcutsCard } from "./ShortcutsCard";
 
 const DEFAULT_FALLBACK_SETTINGS: UserSettings = {
   theme: "dark",
@@ -44,16 +67,23 @@ const DEFAULT_FALLBACK_SETTINGS: UserSettings = {
   default_browser: "chrome",
   global_hotkey: "Alt+Space",
   start_with_windows: true,
+  stt_model: "base",
   quick_actions: [],
 };
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  lang: Lang;
   settings: UserSettings | null;
   onSettingsUpdated: (newSettings: UserSettings) => void;
   sessionId: string;
   onClearChat: () => void;
+  developerMode: boolean;
+  onDeveloperModeChange: (on: boolean) => void;
+  runtimeStatus: AIRuntimeStatus | null;
+  onRefreshRuntime: () => void;
+  coreConnected: boolean;
 }
 
 type TabType = "general" | "voice" | "actions" | "system";
@@ -61,11 +91,18 @@ type TabType = "general" | "voice" | "actions" | "system";
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
+  lang,
   settings,
   onSettingsUpdated,
   sessionId,
   onClearChat,
+  developerMode,
+  onDeveloperModeChange,
+  runtimeStatus,
+  onRefreshRuntime,
+  coreConnected,
 }) => {
+  const t = STRINGS[lang];
   const [activeTab, setActiveTab] = useState<TabType>("general");
   const [voices, setVoices] = useState<VoiceCatalogItem[]>([]);
   const [localSettings, setLocalSettings] = useState<UserSettings>(settings || DEFAULT_FALLBACK_SETTINGS);
@@ -77,6 +114,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [clearSuccess, setClearSuccess] = useState(false);
   const [isRecordingHotkey, setIsRecordingHotkey] = useState(false);
   const [hotkeySavedNotice, setHotkeySavedNotice] = useState(false);
+
+  // Provider / voice-model state, straight from the core
+  const [voiceService, setVoiceService] = useState<VoiceServiceStatus | null>(null);
+  const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null);
+  const [pullProgress, setPullProgress] = useState<PullProgress | null>(null);
+  const [isPullingModel, setIsPullingModel] = useState(false);
+  const [pullError, setPullError] = useState<string | null>(null);
+  const [sttNotice, setSttNotice] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [wakeStatus, setWakeStatus] = useState<WakeWordStatus | null>(null);
+  const [wakeBusy, setWakeBusy] = useState(false);
+  const [wakeNotice, setWakeNotice] = useState<string | null>(null);
+  const [wakeThreshold, setWakeThreshold] = useState<number | null>(null);
 
   // One-Click Installer state
   const [installerStatus, setInstallerStatus] = useState<InstallerStatus | null>(null);
@@ -122,8 +172,125 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       fetchInstallerStatus()
         .then(setInstallerStatus)
         .catch((err) => console.error("Failed fetching installer status:", err));
+      fetchVoiceServiceStatus()
+        .then(setVoiceService)
+        .catch(() => setVoiceService(null));
+      fetchOnboardingStatus()
+        .then(setOnboarding)
+        .catch(() => setOnboarding(null));
+      fetchWakeWordStatus()
+        .then((w) => {
+          setWakeStatus(w);
+          setWakeThreshold(w.confidence_threshold);
+        })
+        .catch(() => setWakeStatus(null));
+      onRefreshRuntime();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
+
+  const ollama = runtimeStatus?.ollama ?? null;
+  const smallestModel =
+    ollama?.recommended_models && ollama.recommended_models.length > 0
+      ? [...ollama.recommended_models].sort((a, b) => a.size_mb - b.size_mb)[0]
+      : { id: "qwen2.5:1.5b", name: "Qwen 2.5 (1.5B)", size_mb: 986, description: "" };
+  const smallestInstalled = Boolean(ollama?.models.includes(smallestModel.id));
+  const canPullSmallModel = Boolean(
+    ollama?.server_running && !smallestInstalled && !isPullingModel
+  );
+
+  const handlePullSmallModel = async () => {
+    setIsPullingModel(true);
+    setPullError(null);
+    setPullProgress(null);
+    try {
+      await pullModelStream(smallestModel.id, (prog) => {
+        setPullProgress(prog);
+        if (prog.status === "success") {
+          setIsPullingModel(false);
+          setTimeout(onRefreshRuntime, 1000);
+        }
+      });
+      setIsPullingModel(false);
+      onRefreshRuntime();
+    } catch (err) {
+      setPullError(err instanceof Error ? err.message : String(err));
+      setIsPullingModel(false);
+    }
+  };
+
+  const currentSttModel =
+    voiceService?.stt.model || localSettings.stt_model || "base";
+
+  const handleSttModelChange = async (model: string) => {
+    const previous = localSettings.stt_model || "base";
+    setLocalSettings({ ...localSettings, stt_model: model });
+    setSttNotice(null);
+    try {
+      const saved = await updateSettings({ stt_model: model });
+      onSettingsUpdated(saved);
+      setSttNotice(
+        lang === "ar"
+          ? "حُفظ اختيار موديل الصوت. قد يحتاج إعادة تشغيل النواة ليُفعَّل."
+          : "Voice model choice saved. It may need a core restart to take effect."
+      );
+    } catch (err) {
+      // The core rejected it — say so and revert instead of pretending.
+      setLocalSettings({ ...localSettings, stt_model: previous });
+      setSttNotice(
+        lang === "ar"
+          ? `النواة لم تقبل تغيير موديل الصوت${developerMode && err instanceof Error ? `: ${err.message}` : ""}. بقي الموديل الحالي كما هو.`
+          : `The core did not accept the voice model change${developerMode && err instanceof Error ? `: ${err.message}` : ""}. The current model is unchanged.`
+      );
+    }
+  };
+
+  const handleToggleWake = async () => {
+    setWakeBusy(true);
+    setWakeNotice(null);
+    try {
+      const status = await toggleWakeWord();
+      setWakeStatus(status);
+      setWakeThreshold(status.confidence_threshold);
+      setWakeNotice(
+        status.is_running
+          ? lang === "ar"
+            ? "كلمة النداء مفعّلة الآن."
+            : "Wake word is now on."
+          : lang === "ar"
+            ? "أُوقفت كلمة النداء."
+            : "Wake word is now off."
+      );
+    } catch (err) {
+      setWakeNotice(
+        lang === "ar"
+          ? `تعذّر تغيير حالة كلمة النداء من النواة${developerMode && err instanceof Error ? `: ${err.message}` : ""}.`
+          : `Could not change the wake word state from the core${developerMode && err instanceof Error ? `: ${err.message}` : ""}.`
+      );
+    } finally {
+      setWakeBusy(false);
+    }
+  };
+
+  const handleWakeThresholdCommit = async (value: number) => {
+    const previous = wakeStatus?.confidence_threshold;
+    setWakeNotice(null);
+    try {
+      const status = await configureWakeWord({ confidence_threshold: value });
+      setWakeStatus(status);
+      setWakeThreshold(status.confidence_threshold);
+      setWakeNotice(
+        lang === "ar" ? "حُفظت حساسية كلمة النداء." : "Wake word sensitivity saved."
+      );
+    } catch (err) {
+      if (previous !== undefined) setWakeThreshold(previous);
+      setWakeNotice(
+        lang === "ar"
+          ? `لم تُحفظ الحساسية — النواة لم تستجب${developerMode && err instanceof Error ? `: ${err.message}` : ""}.`
+          : `Sensitivity was not saved — the core did not respond${developerMode && err instanceof Error ? `: ${err.message}` : ""}.`
+      );
+    }
+  };
 
   const handleBuildInstaller = async () => {
     setIsBuildingInstaller(true);
@@ -147,14 +314,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     key: K,
     val: UserSettings[K]
   ) => {
+    const previous = localSettings;
     const updated = { ...localSettings, [key]: val };
     setLocalSettings(updated);
     setIsSaving(true);
+    setSaveError(null);
     try {
       const saved = await updateSettings({ [key]: val });
+      // Trust the core's saved copy, so what is shown is what persists
+      // across restarts — and the parent applies it immediately.
+      setLocalSettings(saved);
       onSettingsUpdated(saved);
     } catch (err) {
       console.error(`Failed saving setting ${String(key)}:`, err);
+      // Never pretend a setting saved when it did not: revert visibly.
+      setLocalSettings(previous);
+      setSaveError(
+        lang === "ar"
+          ? `لم يُحفظ هذا الإعداد — النواة لم تستجب أو رفضته${developerMode && err instanceof Error ? `: ${err.message}` : ""}. أُعيدت القيمة السابقة.`
+          : `This setting was not saved — the core did not respond or rejected it${developerMode && err instanceof Error ? `: ${err.message}` : ""}. Previous value restored.`
+      );
     } finally {
       setIsSaving(false);
     }
@@ -166,13 +345,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       await playVoicePreview(voiceId, localSettings.tts_rate);
     } catch (err) {
       console.error("Failed playing preview:", err);
+      setSaveError(
+        lang === "ar"
+          ? "تعذّر تشغيل معاينة الصوت — تحقق من اتصال النواة والإنترنت."
+          : "Could not play the voice preview — check the core and your connection."
+      );
     } finally {
       setIsPlayingPreview(null);
     }
   };
 
   const handleToggleAction = async (actionId: string) => {
-    const updatedActions = localSettings.quick_actions.map((act) =>
+    const updatedActions = (localSettings.quick_actions || []).map((act) =>
       act.id === actionId ? { ...act, enabled: !act.enabled } : act
     );
     await handleSaveField("quick_actions", updatedActions);
@@ -188,7 +372,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       icon: "app",
       enabled: true,
     };
-    const updated = [...localSettings.quick_actions, newAct];
+    const updated = [...(localSettings.quick_actions || []), newAct];
     await handleSaveField("quick_actions", updated);
     setNewActionTitle("");
     setNewActionCommand("");
@@ -196,7 +380,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleDeleteAction = async (actionId: string) => {
-    const updated = localSettings.quick_actions.filter((a) => a.id !== actionId);
+    const updated = (localSettings.quick_actions || []).filter((a) => a.id !== actionId);
     await handleSaveField("quick_actions", updated);
   };
 
@@ -238,10 +422,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <div>
               <h2 className="font-bold text-sm tracking-wide">
-                {localSettings.language === "ar" ? "إعدادات وتخصيص Aegis AI" : "Settings & Customization"}
+                {lang === "ar" ? "إعدادات وتخصيص Aegis AI" : "Settings & Customization"}
               </h2>
               <p className="text-[11px] text-slate-400 font-mono">
-                {isSaving ? "Saving changes..." : "Personalize voice, theme & actions"}
+                {isSaving ? (lang === "ar" ? "جارٍ الحفظ في النواة…" : "Saving to the core…") : (lang === "ar" ? "كل إعداد يُحفظ في النواة ويُطبَّق فوراً" : "Every setting saves to the core and applies immediately")}
               </p>
             </div>
           </div>
@@ -272,7 +456,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <Palette className="w-3.5 h-3.5" />
-            <span>{localSettings.language === "ar" ? "عام والمظهر" : "General & Theme"}</span>
+            <span>{lang === "ar" ? "عام والمظهر" : "General & Theme"}</span>
           </button>
 
           <button
@@ -286,7 +470,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <Volume2 className="w-3.5 h-3.5" />
-            <span>{localSettings.language === "ar" ? "الصوت والتحدث" : "Voice & Speech"}</span>
+            <span>{lang === "ar" ? "الصوت والتحدث" : "Voice & Speech"}</span>
           </button>
 
           <button
@@ -300,7 +484,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <Sliders className="w-3.5 h-3.5" />
-            <span>{localSettings.language === "ar" ? "الشاشة الرئيسية" : "Quick Actions"}</span>
+            <span>{lang === "ar" ? "الشاشة الرئيسية" : "Quick Actions"}</span>
           </button>
 
           <button
@@ -314,12 +498,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <Database className="w-3.5 h-3.5" />
-            <span>{localSettings.language === "ar" ? "النظام والبيانات" : "System & Data"}</span>
+            <span>{lang === "ar" ? "النظام والبيانات" : "System & Data"}</span>
           </button>
         </div>
 
         {/* Tab Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {!coreConnected && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-200 text-xs leading-relaxed">
+              {lang === "ar"
+                ? "النواة غير متصلة الآن (قيد التشغيل غالباً). إعدادات النواة لن تُحفظ حتى تتصل؛ وضع المطوّر وحده يُحفظ على هذا الجهاز فوراً."
+                : "The core is not connected right now (probably still starting). Core settings won't save until it connects; developer mode alone saves on this device immediately."}
+            </div>
+          )}
+          {saveError && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 text-rose-200 text-xs leading-relaxed" role="alert">
+              {saveError}
+            </div>
+          )}
           {/* TAB 1: GENERAL */}
           {activeTab === "general" && (
             <div className="space-y-4">
@@ -332,10 +528,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex items-center justify-between mb-2">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
-                      {localSettings.language === "ar" ? "لغة الرد الإلزامية (Language Lock)" : "Response Language Lock"}
+                      {lang === "ar" ? "لغة الرد الإلزامية (Language Lock)" : "Response Language Lock"}
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      {localSettings.language === "ar"
+                      {lang === "ar"
                         ? "تحديد لغة الإجابة دائماً بغض النظر عن اللغة التي تكتب بها"
                         : "Force Aegis to always formulate replies in this language"}
                     </p>
@@ -373,10 +569,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }`}
               >
                 <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400 mb-1">
-                  {localSettings.language === "ar" ? "مظهر الواجهة (Theme Mode)" : "Appearance Theme"}
+                  {lang === "ar" ? "مظهر الواجهة (Theme Mode)" : "Appearance Theme"}
                 </h3>
                 <p className="text-xs text-slate-400 mb-3">
-                  {localSettings.language === "ar"
+                  {lang === "ar"
                     ? "التبديل بين الوضع الداكن المتوازن (Dark Slate)، الأسود الفاحم (OLED)، أو الزجاجي الفاتح (Light Glass)"
                     : "Switch between Dark Slate, OLED Black, Light Glass, or System appearance"}
                 </p>
@@ -402,11 +598,109 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     >
                       <t.icon className="w-4 h-4" />
                       <span className="font-semibold text-center leading-tight">
-                        {localSettings.language === "ar" ? t.label_ar : t.label}
+                        {lang === "ar" ? t.label_ar : t.label}
                       </span>
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Model provider / Ollama */}
+              <div
+                className={`p-4 rounded-xl border ${
+                  isLight ? "bg-slate-50 border-slate-200" : "bg-slate-900/60 border-slate-800"
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+                    <Cpu className="w-4 h-4" />
+                    {lang === "ar" ? "مزوّد النموذج" : "Model provider"}
+                  </h3>
+                  <span dir="ltr" className="text-[11px] font-mono text-slate-400">
+                    {onboarding?.provider || runtimeStatus?.active_provider || "—"}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  {lang === "ar"
+                    ? "المزوّد الحالي كما تبلغه النواة. النموذج المحلي عبر Ollama يعمل دون إنترنت بعد تنزيله."
+                    : "The current provider as reported by the core. A local Ollama model works offline once downloaded."}
+                </p>
+                <div className="mt-2.5 text-xs text-slate-300 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Ollama</span>
+                    <span className={ollama?.server_running ? "text-emerald-300" : "text-amber-300"}>
+                      {ollama?.server_running
+                        ? lang === "ar"
+                          ? "يعمل"
+                          : "Running"
+                        : lang === "ar"
+                          ? "غير متاح حالياً"
+                          : "Not available right now"}
+                    </span>
+                  </div>
+                  {ollama && ollama.models.length > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span>{lang === "ar" ? "الموديلات المنزّلة" : "Downloaded models"}</span>
+                      <span dir="ltr" className="font-mono text-[11px] text-slate-400 truncate max-w-[260px]">
+                        {ollama.models.join(", ")}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {ollama?.server_running && !smallestInstalled && (
+                  <button
+                    onClick={handlePullSmallModel}
+                    disabled={!canPullSmallModel}
+                    className="mt-3 w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 text-xs font-bold transition"
+                  >
+                    {isPullingModel ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
+                    {lang === "ar"
+                      ? `تنزيل الموديل المحلي الصغير ${smallestModel.name} (${smallestModel.size_mb} MB تقريباً)`
+                      : `Download small local model ${smallestModel.name} (~${smallestModel.size_mb} MB)`}
+                  </button>
+                )}
+                {smallestInstalled && (
+                  <p className="mt-2.5 flex items-center gap-1.5 text-xs text-emerald-300">
+                    <Check className="w-3.5 h-3.5" />
+                    {lang === "ar"
+                      ? `الموديل الصغير ${smallestModel.name} منزّل وجاهز.`
+                      : `Small model ${smallestModel.name} is downloaded and ready.`}
+                  </p>
+                )}
+                {!ollama?.server_running && (
+                  <p className="mt-2.5 text-[11px] leading-relaxed text-slate-500">
+                    {lang === "ar"
+                      ? "زر التنزيل يظهر فقط عندما يكون Ollama يعمل على الجهاز؛ بدونه يستمر المساعد بالمزوّد الاحتياطي."
+                      : "The download button appears only when Ollama is running on this device; without it the assistant keeps using the fallback provider."}
+                  </p>
+                )}
+                {isPullingModel && pullProgress && (
+                  <div className="mt-3">
+                    <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1">
+                      <span dir="ltr" className="font-mono">{pullProgress.model}</span>
+                      <span dir="ltr" className="font-mono font-bold text-sky-300">
+                        {Math.round(pullProgress.percent)}%
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-950/70 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-l from-sky-400 to-emerald-400 transition-all duration-300"
+                        style={{ width: `${Math.max(2, pullProgress.percent)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+                {pullError && (
+                  <p className="mt-2.5 text-xs text-rose-300 leading-relaxed">
+                    {lang === "ar" ? "فشل تنزيل الموديل" : "Model download failed"}
+                    {developerMode ? `: ${pullError}` : lang === "ar" ? ". تحقق من الإنترنت وجرّب مجدداً." : ". Check your connection and try again."}
+                  </p>
+                )}
               </div>
 
               {/* Default Browser */}
@@ -416,10 +710,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }`}
               >
                 <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400 mb-1">
-                  {localSettings.language === "ar" ? "المتصفح الافتراضي للمواقع" : "Preferred Web Browser"}
+                  {lang === "ar" ? "المتصفح الافتراضي للمواقع" : "Preferred Web Browser"}
                 </h3>
                 <p className="text-xs text-slate-400 mb-3">
-                  {localSettings.language === "ar"
+                  {lang === "ar"
                     ? "المتصفح الذي سيُفتح تلقائياً عند طلب فتح المواقع بدون تحديد اسم المتصفح"
                     : "Browser to launch when opening links or websites without specifying a browser"}
                 </p>
@@ -446,6 +740,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </select>
               </div>
 
+              {/* Developer mode (local to this device) */}
+              <div
+                className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${
+                  isLight ? "bg-slate-50 border-slate-200" : "bg-slate-900/60 border-slate-800"
+                }`}
+              >
+                <div>
+                  <h3 className="text-xs font-bold text-slate-200 flex items-center gap-2">
+                    <Wrench className="w-4 h-4 text-sky-400" />
+                    {t.developerMode}
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                    {t.developerModeHint}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={developerMode}
+                  onClick={() => onDeveloperModeChange(!developerMode)}
+                  className={`relative w-11 h-6 rounded-full transition shrink-0 ${
+                    developerMode ? "bg-sky-500" : "bg-slate-700"
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                      developerMode ? "start-[22px]" : "start-0.5"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <ShortcutsCard lang={lang} summonHotkey={localSettings.global_hotkey} />
+
               {/* Start with Windows */}
               <div
                 className={`p-4 rounded-xl border flex items-center justify-between ${
@@ -454,12 +782,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <div>
                   <h3 className="text-xs font-bold text-slate-200">
-                    {localSettings.language === "ar" ? "البدء التلقائي مع ويندوز" : "Launch on Windows Startup"}
+                    {lang === "ar" ? "البدء التلقائي مع ويندوز" : "Launch on Windows Startup"}
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    {localSettings.language === "ar"
-                      ? "تشغيل التطبيق في الخلفية صامتاً في شريط المهام عند إقلاع الجهاز"
-                      : "Start Aegis AI minimized to system tray when logging into Windows"}
+                    {lang === "ar"
+                      ? "يُحفظ هذا الاختيار في النواة ويُطبَّق عند إعادة تشغيل التطبيق"
+                      : "Saved in the core and applied when the app restarts"}
                   </p>
                 </div>
                 <input
@@ -475,6 +803,138 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* TAB 2: VOICE & SPEECH */}
           {activeTab === "voice" && (
             <div className="space-y-4">
+              {/* Speech recognition model */}
+              <div
+                className={`p-4 rounded-xl border ${
+                  isLight ? "bg-slate-50 border-slate-200" : "bg-slate-900/60 border-slate-800"
+                }`}
+              >
+                <h3 className="text-xs font-bold text-slate-200 flex items-center gap-2">
+                  <Mic className="w-4 h-4 text-sky-400" />
+                  {lang === "ar" ? "موديل التعرّف على الصوت" : "Speech recognition model"}
+                </h3>
+                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                  {lang === "ar"
+                    ? `الحالة من النواة: ${voiceService ? (voiceService.stt.available ? "متاح" : "غير متاح حالياً") : "غير معروفة بعد"}${voiceService?.stt.model ? ` · الموديل الحالي: ${voiceService.stt.model}` : ""}. موديل base أدق للعربية، وtiny أسرع وأخف لكنه أقل دقة.`
+                    : `Core status: ${voiceService ? (voiceService.stt.available ? "available" : "not available right now") : "unknown yet"}${voiceService?.stt.model ? ` · current model: ${voiceService.stt.model}` : ""}. base is more accurate for Arabic; tiny is faster and lighter but less accurate.`}
+                </p>
+                <div className="grid grid-cols-3 gap-2 mt-3">
+                  {[
+                    { id: "tiny", label: "tiny", desc: lang === "ar" ? "الأسرع، دقة أقل" : "Fastest, less accurate" },
+                    { id: "base", label: "base", desc: lang === "ar" ? "الموصى به للعربية" : "Recommended for Arabic" },
+                    { id: "small", label: "small", desc: lang === "ar" ? "أدق، أبطأ وأكبر" : "More accurate, slower" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => handleSttModelChange(opt.id)}
+                      className={`p-2.5 rounded-xl border text-start transition ${
+                        currentSttModel === opt.id
+                          ? "bg-sky-500/20 border-sky-500 text-sky-300 font-bold"
+                          : isLight
+                            ? "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
+                            : "bg-slate-800/80 border-slate-700/60 text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      <div dir="ltr" className="text-xs font-mono text-start">{opt.label}</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">{opt.desc}</div>
+                    </button>
+                  ))}
+                </div>
+                {sttNotice && (
+                  <p className="mt-2.5 text-xs text-amber-300 leading-relaxed">{sttNotice}</p>
+                )}
+              </div>
+
+              {/* Wake word */}
+              <div
+                className={`p-4 rounded-xl border ${
+                  isLight ? "bg-slate-50 border-slate-200" : "bg-slate-900/60 border-slate-800"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-200 flex items-center gap-2">
+                      <Radio className={`w-4 h-4 ${wakeStatus?.is_running ? "text-cyan-400 animate-pulse" : "text-slate-500"}`} />
+                      {lang === "ar" ? "كلمة النداء" : "Wake word"}
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                      {wakeStatus
+                        ? wakeStatus.is_running
+                          ? lang === "ar"
+                            ? `مفعّلة الآن — قل «${wakeStatus.active_model.replace(/_/g, " ")}» لبدء الاستماع.`
+                            : `On now — say "${wakeStatus.active_model.replace(/_/g, " ")}" to start listening.`
+                          : lang === "ar"
+                            ? "متوقفة الآن. فعّلها ليبدأ الاستماع عند سماع كلمة النداء."
+                            : "Off now. Turn it on to start listening when the wake word is heard."
+                        : lang === "ar"
+                          ? "تعذّر جلب حالة كلمة النداء من النواة بعد."
+                          : "Could not fetch wake word status from the core yet."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(wakeStatus?.is_running)}
+                    disabled={wakeBusy || !wakeStatus}
+                    onClick={handleToggleWake}
+                    className={`relative w-11 h-6 rounded-full transition shrink-0 disabled:opacity-40 ${
+                      wakeStatus?.is_running ? "bg-cyan-500" : "bg-slate-700"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                        wakeStatus?.is_running ? "start-[22px]" : "start-0.5"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="mt-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] leading-relaxed text-amber-200">
+                  {lang === "ar"
+                    ? "تنبيه صريح: كلمة النداء الحالية إنجليزية، والنداء بالعربية غير متاح حالياً في النواة. لا تعتمد على مناداته بالعربية؛ استخدم زر المايك أو مسافة مطولة بدلاً من ذلك."
+                    : "Please note: the current wake word is English; an Arabic wake word is not available in the core right now. Use the mic button or hold Space instead."}
+                  {wakeStatus && wakeStatus.available_models.length > 0 && (
+                    <span className="block mt-1 text-amber-200/70">
+                      {lang === "ar" ? "الموديلات المتاحة من النواة: " : "Models available from the core: "}
+                      <span dir="ltr" className="font-mono">
+                        {wakeStatus.available_models.join(", ")}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-3">
+                  <div className="flex items-center justify-between text-xs text-slate-300 mb-1.5">
+                    <span>{lang === "ar" ? "حساسية الالتقاط" : "Detection sensitivity"}</span>
+                    <span dir="ltr" className="font-mono text-sky-300">
+                      {wakeThreshold !== null ? wakeThreshold.toFixed(2) : "—"}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={0.9}
+                    step={0.05}
+                    disabled={!wakeStatus}
+                    value={wakeThreshold ?? 0.5}
+                    onChange={(e) => setWakeThreshold(Number(e.target.value))}
+                    onMouseUp={(e) => handleWakeThresholdCommit(Number((e.target as HTMLInputElement).value))}
+                    onTouchEnd={(e) => handleWakeThresholdCommit(Number((e.target as HTMLInputElement).value))}
+                    onKeyUp={(e) => handleWakeThresholdCommit(Number((e.target as HTMLInputElement).value))}
+                    className="w-full accent-sky-500 disabled:opacity-40"
+                    aria-label={lang === "ar" ? "حساسية كلمة النداء" : "Wake word sensitivity"}
+                  />
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {lang === "ar"
+                      ? "قيمة أعلى = التقاط أصعب وإنذارات كاذبة أقل. تُحفظ في النواة عند ترك المنزلق."
+                      : "Higher = harder to trigger, fewer false alarms. Saved in the core when you release the slider."}
+                  </p>
+                </div>
+                {wakeNotice && (
+                  <p className="mt-2.5 text-xs text-sky-300 leading-relaxed">{wakeNotice}</p>
+                )}
+              </div>
+
               {/* Auto Speak Toggle */}
               <div
                 className={`p-4 rounded-xl border flex items-center justify-between ${
@@ -484,10 +944,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div>
                   <h3 className="text-xs font-bold text-slate-200 flex items-center gap-2">
                     <Volume2 className="w-4 h-4 text-sky-400" />
-                    <span>{localSettings.language === "ar" ? "الرد الصوتي التلقائي" : "Auto Voice Response"}</span>
+                    <span>{lang === "ar" ? "الرد الصوتي التلقائي" : "Auto Voice Response"}</span>
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    {localSettings.language === "ar"
+                    {lang === "ar"
                       ? "قراءة ردود وإجابات المساعد صوتياً بالكامل تلقائياً عند انتهاء الكتابة"
                       : "Automatically speak out AI responses using natural neural voice synthesis"}
                   </p>
@@ -508,7 +968,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="text-xs font-bold text-slate-200">
-                    {localSettings.language === "ar" ? "سرعة التحدث (Speech Rate)" : "Speech Rate Speed"}
+                    {lang === "ar" ? "سرعة التحدث (Speech Rate)" : "Speech Rate Speed"}
                   </h3>
                   <span className="text-xs font-mono text-sky-400 font-bold">{localSettings.tts_rate}</span>
                 </div>
@@ -543,10 +1003,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }`}
               >
                 <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400 mb-1">
-                  {localSettings.language === "ar" ? "اختيار الصوت العصبي المفضل" : "Select Active Neural Voice"}
+                  {lang === "ar" ? "اختيار الصوت العصبي المفضل" : "Select Active Neural Voice"}
                 </h3>
                 <p className="text-xs text-slate-400 mb-3">
-                  {localSettings.language === "ar"
+                  {lang === "ar"
                     ? "اختر الصوت المفضل واضغط على زر الاستماع لتجربة العينة الصوتية مباشرة"
                     : "Select your preferred neural voice. Click the play button to preview live audio"}
                 </p>
@@ -574,7 +1034,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         >
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-semibold text-slate-200">
-                              {localSettings.language === "ar" ? voice.name : voice.name_en}
+                              {lang === "ar" ? voice.name : voice.name_en}
                             </span>
                             <span
                               className={`text-[9px] px-1.5 py-0.5 rounded font-mono ${
@@ -632,10 +1092,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
-                    {localSettings.language === "ar" ? "أزرار الشاشة الرئيسية الافتراضية" : "Welcome Quick Actions"}
+                    {lang === "ar" ? "أزرار الشاشة الرئيسية الافتراضية" : "Welcome Quick Actions"}
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    {localSettings.language === "ar"
+                    {lang === "ar"
                       ? "اختر الأزرار التي تظهر عند فتح الواجهة أو أضف اختصاراتك الخاصة"
                       : "Toggle or add shortcuts shown on the initial welcome companion screen"}
                   </p>
@@ -645,7 +1105,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-xs font-medium transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>{localSettings.language === "ar" ? "إضافة اختصار" : "Add Action"}</span>
+                  <span>{lang === "ar" ? "إضافة اختصار" : "Add Action"}</span>
                 </button>
               </div>
 
@@ -657,12 +1117,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }`}
                 >
                   <h4 className="text-xs font-bold text-sky-300">
-                    {localSettings.language === "ar" ? "إضافة بطاقة سريعة جديدة" : "Add New Quick Action"}
+                    {lang === "ar" ? "إضافة بطاقة سريعة جديدة" : "Add New Quick Action"}
                   </h4>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
-                      placeholder={localSettings.language === "ar" ? "عنوان الزر (مثال: فتح تيليجرام)" : "Title (e.g. Open Telegram)"}
+                      placeholder={lang === "ar" ? "عنوان الزر (مثال: فتح تيليجرام)" : "Title (e.g. Open Telegram)"}
                       value={newActionTitle}
                       onChange={(e) => setNewActionTitle(e.target.value)}
                       className={`p-2 rounded-lg text-xs border outline-none ${
@@ -671,7 +1131,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     />
                     <input
                       type="text"
-                      placeholder={localSettings.language === "ar" ? "الأمر المطلوب تنفيذه" : "Voice/Command to execute"}
+                      placeholder={lang === "ar" ? "الأمر المطلوب تنفيذه" : "Voice/Command to execute"}
                       value={newActionCommand}
                       onChange={(e) => setNewActionCommand(e.target.value)}
                       className={`p-2 rounded-lg text-xs border outline-none ${
@@ -698,7 +1158,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Actions List */}
               <div className="space-y-2">
-                {localSettings.quick_actions.map((act) => (
+                {(localSettings.quick_actions || []).map((act) => (
                   <div
                     key={act.id}
                     className={`flex items-center justify-between p-3 rounded-xl border transition ${
@@ -718,7 +1178,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       />
                       <div>
                         <div className="text-xs font-semibold text-slate-200">
-                          {localSettings.language === "ar" ? act.title_ar || act.title : act.title}
+                          {lang === "ar" ? act.title_ar || act.title : act.title}
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono mt-0.5">{act.command}</div>
                       </div>
@@ -751,10 +1211,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <Keyboard className="w-4 h-4 text-sky-400" />
                     <div>
                       <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
-                        {localSettings.language === "ar" ? "مفتاح الاختصار العام (Global Shortcut)" : "Global Summon Hotkey"}
+                        {lang === "ar" ? "مفتاح الاختصار العام (Global Shortcut)" : "Global Summon Hotkey"}
                       </h3>
                       <p className="text-xs text-slate-400 mt-0.5">
-                        {localSettings.language === "ar"
+                        {lang === "ar"
                           ? "اختر الاختصار الذي يُظهر أو يُخفي التطبيق فورياً من أي نافذة"
                           : "Change the system-wide shortcut to summon/dismiss Aegis AI"}
                       </p>
@@ -770,7 +1230,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* Preset Options Grid */}
                 <div>
                   <div className="text-[11px] font-semibold text-slate-400 mb-1.5">
-                    {localSettings.language === "ar" ? "اختصارات جاهزة وموصى بها:" : "Recommended Presets:"}
+                    {lang === "ar" ? "اختصارات جاهزة وموصى بها:" : "Recommended Presets:"}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {[
@@ -818,14 +1278,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 >
                   <div className="flex-1">
                     <div className="text-xs font-semibold text-slate-200">
-                      {localSettings.language === "ar" ? "تسجيل اختصار مخصص:" : "Record Custom Shortcut:"}
+                      {lang === "ar" ? "تسجيل اختصار مخصص:" : "Record Custom Shortcut:"}
                     </div>
                     <div className="text-[10px] text-slate-400 mt-0.5">
                       {isRecordingHotkey
-                        ? localSettings.language === "ar"
+                        ? lang === "ar"
                           ? "اضغط المفاتيح المطلوبة الآن معاً على لوحة المفاتيح..."
                           : "Press your desired key combination now..."
-                        : localSettings.language === "ar"
+                        : lang === "ar"
                         ? "انقر لتسجيل أي تركيبة مفاتيح مخصصة تناسبك"
                         : "Click button and press your preferred keys"}
                     </div>
@@ -838,7 +1298,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       readOnly
                       onKeyDown={handleRecordKeyDown}
                       onBlur={() => setIsRecordingHotkey(false)}
-                      placeholder={localSettings.language === "ar" ? "اضغط المفاتيح..." : "Press keys..."}
+                      placeholder={lang === "ar" ? "اضغط المفاتيح..." : "Press keys..."}
                       className="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-sky-950 border border-sky-500 text-sky-300 text-center outline-none animate-pulse w-36"
                     />
                   ) : (
@@ -846,7 +1306,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onClick={() => setIsRecordingHotkey(true)}
                       className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition"
                     >
-                      {localSettings.language === "ar" ? "تسجيل اختصار" : "Record Shortcut"}
+                      {lang === "ar" ? "تسجيل اختصار" : "Record Shortcut"}
                     </button>
                   )}
                 </div>
@@ -856,16 +1316,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-medium">
                     <Check className="w-3.5 h-3.5" />
                     <span>
-                      {localSettings.language === "ar"
-                        ? "تم تحديث الاختصار وتفعيله فوراً على نظام ويندوز!"
-                        : "Shortcut updated and activated live across Windows!"}
+                      {lang === "ar"
+                        ? "حُفظ الاختصار في النواة. إن لم يعمل فوراً، أعد تشغيل التطبيق ليُفعَّل."
+                        : "Shortcut saved in the core. If it does not work immediately, restart the app to activate it."}
                     </span>
                   </div>
                 )}
               </div>
 
               
-              {/* One-Click Installer Packager */}
+              {developerMode && (
+              <>
+              {/* One-Click Installer Packager (developer mode only) */}
               <div
                 className={`p-4 rounded-xl border space-y-3 ${
                   isLight ? "bg-slate-50 border-slate-200" : "bg-slate-900/60 border-slate-800"
@@ -876,12 +1338,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <Package className="w-4 h-4 text-sky-400" />
                     <div>
                       <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
-                        {localSettings.language === "ar"
+                        {lang === "ar"
                           ? "إنشاء ملف تثبيت تلقائي بنقرة واحدة (One-Click Installer)"
                           : "One-Click Windows Installer Packager"}
                       </h3>
                       <p className="text-xs text-slate-400 mt-0.5">
-                        {localSettings.language === "ar"
+                        {lang === "ar"
                           ? "توليد ملف تثبيت ويندوز ذاتي التشغيل (AegisAI-Setup.exe) مدمج به كافة الملفات واختصارات سطح المكتب"
                           : "Compile a self-contained standalone Windows setup executable with desktop shortcuts"}
                       </p>
@@ -934,7 +1396,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-medium">
                     <CheckCircle className="w-3.5 h-3.5" />
                     <span>
-                      {localSettings.language === "ar"
+                      {lang === "ar"
                         ? "تم إنشاء ملف التثبيت التلقائي بنجاح في مجلد releases!"
                         : "One-Click installer built successfully in releases directory!"}
                     </span>
@@ -955,13 +1417,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {isBuildingInstaller ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>{localSettings.language === "ar" ? "جاري إنشاء ملف التثبيت..." : "Building Installer..."}</span>
+                        <span>{lang === "ar" ? "جاري إنشاء ملف التثبيت..." : "Building Installer..."}</span>
                       </>
                     ) : (
                       <>
                         <Package className="w-3.5 h-3.5" />
                         <span>
-                          {localSettings.language === "ar"
+                          {lang === "ar"
                             ? "إنشاء ملف تثبيت تلقائي بنقرة واحدة (Build Installer)"
                             : "Build One-Click Installer (.exe)"}
                         </span>
@@ -973,24 +1435,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <>
                       <button
                         onClick={() => openInstallerFolder()}
-                        title={localSettings.language === "ar" ? "فتح مجلد التثبيت" : "Open Folder"}
+                        title={lang === "ar" ? "فتح مجلد التثبيت" : "Open Folder"}
                         className="flex items-center gap-1.5 py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition"
                       >
                         <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
-                        <span>{localSettings.language === "ar" ? "فتح المجلد" : "Folder"}</span>
+                        <span>{lang === "ar" ? "فتح المجلد" : "Folder"}</span>
                       </button>
                       <button
                         onClick={() => launchInstaller()}
-                        title={localSettings.language === "ar" ? "تشغيل المثبت الآن" : "Run Installer"}
+                        title={lang === "ar" ? "تشغيل المثبت الآن" : "Run Installer"}
                         className="flex items-center gap-1.5 py-2 px-3 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 border border-emerald-500/40 text-white text-xs font-medium transition"
                       >
                         <Play className="w-3.5 h-3.5" />
-                        <span>{localSettings.language === "ar" ? "تشغيل المثبت" : "Run Setup"}</span>
+                        <span>{lang === "ar" ? "تشغيل المثبت" : "Run Setup"}</span>
                       </button>
                     </>
                   )}
                 </div>
               </div>
+              </>
+              )}
 
               {/* Clear History */}
               <div
@@ -1000,10 +1464,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <div>
                   <h3 className="text-xs font-bold text-rose-300">
-                    {localSettings.language === "ar" ? "مسح سجل المحادثة للجلسة الحالية" : "Clear Chat History"}
+                    {lang === "ar" ? "مسح سجل المحادثة للجلسة الحالية" : "Clear Chat History"}
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    {localSettings.language === "ar"
+                    {lang === "ar"
                       ? "حذف جميع الرسائل والعمليات السابقة وبدء شاشة نظيفة جديدة"
                       : "Permanently delete messages and tool cards for the active session"}
                   </p>
@@ -1013,7 +1477,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium transition"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{clearSuccess ? "تم المسح!" : localSettings.language === "ar" ? "مسح السجل" : "Clear History"}</span>
+                  <span>{clearSuccess ? "تم المسح!" : lang === "ar" ? "مسح السجل" : "Clear History"}</span>
                 </button>
               </div>
             </div>
@@ -1027,13 +1491,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           }`}
         >
           <span className="text-[11px] text-slate-400 font-mono">
-            Aegis AI v0.2.0 • 100% Local & Zero Cloud Lock-in
+            Aegis AI v2.1.0
           </span>
           <button
             onClick={onClose}
             className="px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-xs font-semibold transition"
           >
-            {localSettings.language === "ar" ? "تم وحفظ" : "Done"}
+            {lang === "ar" ? "تم وحفظ" : "Done"}
           </button>
         </div>
       </div>

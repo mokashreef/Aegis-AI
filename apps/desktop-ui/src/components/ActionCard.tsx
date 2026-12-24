@@ -22,6 +22,70 @@ import { isArabicText } from "./MessageContent";
 interface ActionCardProps {
   activity: ToolActivity;
   lang?: Lang;
+  /** Raw JSON details are developer-only; the card itself stays human. */
+  developerMode?: boolean;
+}
+
+const IMAGE_KEYS = [
+  "image_base64",
+  "screenshot_base64",
+  "thumbnail_base64",
+  "image",
+  "screenshot",
+  "thumbnail",
+  "image_data",
+  "data_url",
+];
+
+/**
+ * Find a screenshot image in the tool result, wherever the core put it
+ * (top level or nested under data/result). Accepts a data URL or raw
+ * base64. Returns a usable <img> src, or null — never a broken guess.
+ */
+function findScreenshotSrc(result: ToolActivity["result"]): string | null {
+  if (!result || typeof result !== "object") return null;
+  const queue: unknown[] = [result];
+  const seen = new Set<unknown>();
+  while (queue.length > 0) {
+    const node = queue.shift();
+    if (!node || typeof node !== "object" || seen.has(node)) continue;
+    seen.add(node);
+    const obj = node as Record<string, unknown>;
+    for (const key of IMAGE_KEYS) {
+      const v = obj[key];
+      if (typeof v !== "string" || v.length < 100) continue;
+      if (/^data:image\/(png|jpe?g|webp);base64,/.test(v)) return v;
+      // Raw base64 (PNG starts with iVBOR, JPEG with /9j/).
+      if (/^(iVBOR|\/9j\/|UklGR)/.test(v) && /^[A-Za-z0-9+/=\s]+$/.test(v.slice(0, 200))) {
+        const mime = v.startsWith("/9j/") ? "image/jpeg" : v.startsWith("UklGR") ? "image/webp" : "image/png";
+        return `data:${mime};base64,${v.replace(/\s/g, "")}`;
+      }
+    }
+    for (const v of Object.values(obj)) {
+      if (v && typeof v === "object") queue.push(v);
+    }
+  }
+  return null;
+}
+
+/** Replace long base64 blobs so developer details stay readable. */
+function redactForDetails(value: unknown): unknown {
+  if (typeof value === "string") {
+    if (value.length > 160 && /^[A-Za-z0-9+/=:\s;,.-]+$/.test(value.slice(0, 160))) {
+      return `${value.slice(0, 48)}… [${value.length} chars]`;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(redactForDetails);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+        k,
+        redactForDetails(v),
+      ])
+    );
+  }
+  return value;
 }
 
 const TOOL_TITLES: Record<string, { ar: string; en: string }> = {
@@ -82,8 +146,15 @@ function argSummary(args: Record<string, unknown>): string {
  * One executed (or running) tool, with the core's own honest result:
  * success shows its message, failure shows its error — never a fake tick.
  */
-export const ActionCard: React.FC<ActionCardProps> = ({ activity, lang = "ar" }) => {
+export const ActionCard: React.FC<ActionCardProps> = ({
+  activity,
+  lang = "ar",
+  developerMode = false,
+}) => {
   const [showDetails, setShowDetails] = useState(false);
+  const [imageExpanded, setImageExpanded] = useState(false);
+  const screenshotSrc =
+    activity.status === "success" ? findScreenshotSrc(activity.result) : null;
   const t = STRINGS[lang];
   const title =
     TOOL_TITLES[activity.toolName]?.[lang] ??
@@ -150,18 +221,38 @@ export const ActionCard: React.FC<ActionCardProps> = ({ activity, lang = "ar" })
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {statusBadge()}
-          <button
-            onClick={() => setShowDetails((v) => !v)}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
-            title={t.toolDetails}
-            aria-expanded={showDetails}
-          >
-            <ChevronDown
-              className={`w-4 h-4 transition-transform ${showDetails ? "rotate-180" : ""}`}
-            />
-          </button>
+          {developerMode && (
+            <button
+              onClick={() => setShowDetails((v) => !v)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
+              title={t.toolDetails}
+              aria-expanded={showDetails}
+            >
+              <ChevronDown
+                className={`w-4 h-4 transition-transform ${showDetails ? "rotate-180" : ""}`}
+              />
+            </button>
+          )}
         </div>
       </div>
+
+      {screenshotSrc && (
+        <button
+          type="button"
+          onClick={() => setImageExpanded((v) => !v)}
+          className="mt-2.5 block w-full overflow-hidden rounded-xl border border-slate-700/60 bg-slate-950/60 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+          title={t.screenshotAlt}
+        >
+          <img
+            src={screenshotSrc}
+            alt={t.screenshotAlt}
+            className={`w-full object-contain transition-all ${
+              imageExpanded ? "max-h-[420px]" : "max-h-44"
+            }`}
+            loading="lazy"
+          />
+        </button>
+      )}
 
       {resultMessage && activity.status !== "pending" && (
         <p
@@ -190,13 +281,17 @@ export const ActionCard: React.FC<ActionCardProps> = ({ activity, lang = "ar" })
         </div>
       )}
 
-      {showDetails && (
+      {developerMode && showDetails && (
         <pre
           dir="ltr"
           className="mt-2.5 pt-2.5 border-t border-slate-800/80 text-[11px] font-mono text-slate-400 bg-slate-950/50 p-2.5 rounded-xl overflow-x-auto text-left whitespace-pre-wrap break-all"
         >
           {JSON.stringify(
-            { tool: activity.toolName, arguments: activity.arguments, result: activity.result },
+            redactForDetails({
+              tool: activity.toolName,
+              arguments: activity.arguments,
+              result: activity.result,
+            }),
             null,
             2
           )}

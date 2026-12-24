@@ -433,6 +433,21 @@ export function useAegisWebSocket(
     setLastLatencyMs(null);
   }, []);
 
+  /**
+   * Replace the visible conversation (opening a stored session or
+   * starting a new one). Any in-flight stream bubble is settled first so
+   * tokens from the old session cannot land in the new view.
+   */
+  const loadConversation = useCallback((next: ChatMessage[]) => {
+    streamingIdRef.current = null;
+    streamTextRef.current = "";
+    setIsStreaming(false);
+    setAgentStatus({ state: "idle" });
+    setPendingConfirmation(null);
+    setActiveTools([]);
+    setMessages(next.map((m) => ({ ...m, streaming: false })));
+  }, []);
+
   return {
     messages,
     activeTools,
@@ -448,5 +463,6 @@ export function useAegisWebSocket(
     confirmPending,
     dismissConfirmation,
     clearMessages,
+    loadConversation,
   };
 }

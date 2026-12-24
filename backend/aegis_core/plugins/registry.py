@@ -8,6 +8,15 @@ from aegis_core.plugins.base import BaseTool, RiskLevel, ToolResult
 from aegis_core.utils.logger import logger
 
 
+def _localize(text, language, tool_name, success):
+    try:
+        from aegis_core.agent.replies import localize_tool_text
+
+        return localize_tool_text(text, language=language, tool_name=tool_name, success=success)
+    except Exception:  # pragma: no cover - never break tool execution
+        return text
+
+
 class PluginRegistry:
     """Registry maintaining registered tools and executing them with safety policies."""
 
@@ -52,20 +61,27 @@ class PluginRegistry:
         tool_name: str,
         arguments: Dict[str, Any],
         user_confirmed: bool = False,
+        language: str = "ar",
     ) -> ToolResult:
         """Executes a tool by name with safety checks and performance measurement."""
         tool = self.get(tool_name)
         if not tool:
             return ToolResult(
                 success=False,
-                error=f"Tool '{tool_name}' is not registered in Aegis AI.",
+                error=_localize(
+                    f"Tool '{tool_name}' is not registered in Aegis AI.",
+                    language, tool_name, False,
+                ),
             )
 
         # Risk Interception Gate
         if tool.risk_level == RiskLevel.RESTRICTED_CONFIRM and not user_confirmed:
             return ToolResult(
                 success=False,
-                error=f"Execution of '{tool_name}' requires explicit user confirmation.",
+                error=_localize(
+                    f"Execution of '{tool_name}' requires explicit user confirmation.",
+                    language, tool_name, False,
+                ),
                 data={"requires_confirmation": True, "tool_name": tool_name, "arguments": arguments},
             )
 
@@ -74,13 +90,22 @@ class PluginRegistry:
             result = await tool.execute(**arguments)
             elapsed_ms = (time.perf_counter() - start_time) * 1000.0
             result.execution_time_ms = round(elapsed_ms, 2)
+            # v2.1.0: user-facing text is natural language in the user's
+            # language; latency/provider/resolution stay in data only.
+            result.message = _localize(result.message, language, tool_name, result.success)
+            result.error = _localize(result.error, language, tool_name, result.success)
             return result
         except Exception as exc:
             elapsed_ms = (time.perf_counter() - start_time) * 1000.0
             logger.error("Error executing tool '%s': %s", tool_name, exc, exc_info=True)
             return ToolResult(
                 success=False,
-                error=str(exc),
+                error=(
+                    "حدث خطأ غير متوقع أثناء تنفيذ الإجراء."
+                    if language == "ar"
+                    else "Something unexpected went wrong while running that action."
+                ),
+                data={"error_detail": str(exc)},
                 execution_time_ms=round(elapsed_ms, 2),
             )
 

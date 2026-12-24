@@ -50,7 +50,7 @@ class BrightnessManager:
         cls._last_known_brightness = clamped
 
         if os.name != "nt":
-            return {"success": True, "brightness": clamped, "simulated": True, "message": f"Brightness set to {clamped}%."}
+            return {"success": True, "brightness": clamped, "simulated": True, "message": f"تم ضبط سطوع الشاشة على {clamped}%."}
 
         ps_cmd = (
             f"$wmi = Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightnessMethods "

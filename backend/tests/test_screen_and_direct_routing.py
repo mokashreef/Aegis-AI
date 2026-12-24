@@ -18,9 +18,9 @@ from aegis_core.automation.system_tools import LaunchAppTool, OpenUrlTool
 def test_canonical_website_resolution_accuracy():
     """Verify that colloquial names route to canonical official URLs without search engine redirects."""
     cases = [
-        ("كود التطور", "https://code-elta6ur.net"),
-        ("كود التطور دوت نت", "https://code-elta6ur.net"),
-        ("موقع كود التطور", "https://code-elta6ur.net"),
+        ("يوتيوب", "https://www.youtube.com"),
+        ("يوتيوب دوت كوم", "https://www.youtube.com"),
+        ("موقع يوتيوب", "https://www.youtube.com"),
         ("كلود", "https://claude.ai"),
         ("claude", "https://claude.ai"),
         ("جيميني", "https://gemini.google.com"),
@@ -38,11 +38,11 @@ def test_canonical_website_resolution_accuracy():
 
 
 def test_spoken_compound_url_navigation():
-    """Verify compound commands like 'كروم و افتح موقع كود التطور' route accurately."""
-    res = IntentRouter.classify_and_route("افتح المتصفح و افتح كود التطور")
+    """Verify compound commands like 'كروم و افتح موقع يوتيوب' route accurately."""
+    res = IntentRouter.classify_and_route("افتح المتصفح و افتح يوتيوب")
     assert res is not None
     assert res["intent"] == UserIntent.OPEN_URL
-    assert res["arguments"]["url"] == "https://code-elta6ur.net"
+    assert res["arguments"]["url"] == "https://www.youtube.com"
 
     res2 = IntentRouter.classify_and_route("افتح موقع كلود بكروم")
     assert res2 is not None
@@ -103,6 +103,6 @@ async def test_system_diagnostics_endpoint():
         assert res.status_code == 200
         data = res.json()
         assert data["status"] == "healthy"
-        assert "Mohammad Abu Kashreef" in data["author"]
+        assert "open source" in data["author"]
         assert data["zero_api_keys_enforced"] is True
         assert data["silent_mode"] is True

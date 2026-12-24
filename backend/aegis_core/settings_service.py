@@ -17,7 +17,8 @@ from aegis_core.utils.logger import logger
 
 # key -> (kind, allowed values or None)
 SETTING_SPECS: Dict[str, Tuple[str, Any]] = {
-    "theme": ("choice", ["dark", "light", "oled"]),
+    "theme": ("choice", ["dark", "light", "oled", "system"]),
+    "favorite_sites": ("favorite_sites", None),
     "language": ("choice", ["auto", "ar", "en"]),
     "auto_speak": ("bool", None),
     "tts_voice": ("str", None),
@@ -43,6 +44,11 @@ def validate_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
     """Return cleaned updates or raise SettingsValidationError (Arabic)."""
     if not isinstance(updates, dict) or not updates:
         raise SettingsValidationError("ما في إعدادات لتحديثها.")
+    # Legacy alias from older UI builds.
+    if "stt_model" in updates:
+        updates = dict(updates)
+        legacy = updates.pop("stt_model")
+        updates.setdefault("whisper_model_size", legacy)
     unknown = [k for k in updates if k not in SETTING_SPECS]
     if unknown:
         raise SettingsValidationError(
@@ -65,7 +71,16 @@ def validate_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
             if not isinstance(value, str) or not value.strip():
                 raise SettingsValidationError(f"إعداد «{key}» لازم يكون نصاً غير فارغ.")
             cleaned[key] = value.strip()
+        elif kind == "favorite_sites":
+            if not isinstance(value, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) and v.startswith(("http://", "https://"))
+                for k, v in value.items()
+            ):
+                raise SettingsValidationError("المواقع المفضلة لازم تكون أسماء وروابط كاملة تبدأ بـ https://.")
+            cleaned[key] = {k.strip(): v.strip() for k, v in value.items() if k.strip()}
         elif kind == "rate":
+            if isinstance(value, str) and re.fullmatch(r"\d{1,3}%", value.strip()):
+                value = "+" + value.strip()
             if not isinstance(value, str) or not _RATE_RE.match(value.strip()):
                 raise SettingsValidationError("سرعة النطق لازم تكون مثل +0% أو -10% أو +25%.")
             cleaned[key] = value.strip()

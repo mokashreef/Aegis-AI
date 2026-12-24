@@ -115,21 +115,8 @@ ARABIC_APP_TRANSLATIONS: Dict[str, str] = {
 
 # Arabic and shortcut website friendly names
 ARABIC_URL_TRANSLATIONS: Dict[str, str] = {
-    # Evolution Code / Core platforms
-    "كود التطور": "https://code-elta6ur.net",
-    "كود التطور دوت نت": "https://code-elta6ur.net",
-    "كود التطور دوت كوم": "https://code-elta6ur.com",
-    "كود التطور.نت": "https://code-elta6ur.net",
-    "كود التطور.كوم": "https://code-elta6ur.com",
-    "code-elta6ur": "https://code-elta6ur.net",
-    "code-elta6ur.net": "https://code-elta6ur.net",
-    "code-elta6ur.com": "https://code-elta6ur.com",
-    "كود_التطور": "https://code-elta6ur.net",
-    "موقع كود التطور": "https://code-elta6ur.net",
-    "وكالة كود التطور": "https://code-elta6ur.net",
-    "وكاله كود التطور": "https://code-elta6ur.net",
-    "منصة كود التطور": "https://code-elta6ur.com",
-    "code-elta6ur": "https://code-elta6ur.net",
+    # Public well-known sites only. Personal/favorite sites are
+    # user-defined shortcuts (settings), never hardcoded (v2.2.0).
 
     # AI & Developer Tools
     "شات جي بي تي": "https://chatgpt.com",
@@ -319,9 +306,30 @@ ARABIC_URL_TRANSLATIONS.update({
 })
 
 
-def resolve_url_name(name: str) -> Optional[str]:
-    """Resolves website name, brand or domain alias to an exact canonical URL."""
+def _normalize_arabic(text: str) -> str:
+    """General Arabic normalization for fuzzy name matching."""
+    t = str(text or "").strip().lower()
+    t = re.sub(r"[\u064b-\u0652\u0640]", "", t)
+    for a, b in (("إ","ا"),("أ","ا"),("آ","ا"),("ة","ه"),("ى","ي"),("ؤ","و"),("ئ","ي")):
+        t = t.replace(a, b)
+    t = re.sub(r"[^\w\s.-]", " ", t, flags=re.UNICODE)
+    return " ".join(t.split())
+
+
+def resolve_url_name(name: str, favorites: Optional[Dict[str, str]] = None) -> Optional[str]:
+    """Resolves a site name: user favorites first, then public dictionary,
+    with Arabic normalization + token/fuzzy matching (v2.2.0)."""
     k = name.strip().lower()
+    # User-defined favorite shortcuts (generic, per-user settings).
+    if favorites:
+        nk = _normalize_arabic(k)
+        for fav_name, fav_url in favorites.items():
+            if _normalize_arabic(fav_name) == nk and fav_url:
+                return fav_url
+        for fav_name, fav_url in favorites.items():
+            nf = _normalize_arabic(fav_name)
+            if nf and (nf in nk or nk in nf) and fav_url:
+                return fav_url
     for prefix in ["موقع ", "صفحة ", "وكالة ", "وكاله ", "منصة ", "the website ", "the site ", "website ", "site "]:
         if k.startswith(prefix):
             k = k[len(prefix):].strip()
@@ -336,6 +344,21 @@ def resolve_url_name(name: str) -> Optional[str]:
                 return ARABIC_URL_TRANSLATIONS[base]
             if base.startswith("ال") and base[2:] in ARABIC_URL_TRANSLATIONS:
                 return ARABIC_URL_TRANSLATIONS[base[2:]]
+    # Normalized + fuzzy/token match against the public dictionary.
+    nk = _normalize_arabic(k)
+    if nk.startswith("ال"):
+        nk = nk[2:]
+    norm_map = {}
+    for key, url in ARABIC_URL_TRANSLATIONS.items():
+        norm_map.setdefault(_normalize_arabic(key), url)
+    if nk in norm_map:
+        return norm_map[nk]
+    if nk.startswith("ال") and nk[2:] in norm_map:
+        return norm_map[nk[2:]]
+    import difflib
+    close = difflib.get_close_matches(nk, list(norm_map), n=1, cutoff=0.86)
+    if close:
+        return norm_map[close[0]]
     return None
 
 
@@ -516,7 +539,7 @@ def _route_v200(raw: str, low: str) -> Optional[Dict[str, Any]]:
 
     # --- Date / time ------------------------------------------------------
     if re.match(r"^(?:ممكن\s+)?(?:كم\s+الساعة|شو\s+الوقت|ايش\s+الوقت|اي\s+ساعة|شو\s+الساعة|الساعة\s+كم|"
-                r"شو\s+التاريخ(?:\s+اليوم)?|ايش\s+التاريخ(?:\s+اليوم)?|تاريخ\s+اليوم|شو\s+اليوم|اي\s+يوم\s+اليوم|ايش\s+اليوم)" + polite, raw) or \
+                r"شو\s+(?:ال)?تاريخ(?:\s+اليوم)?|ايش\s+(?:ال)?تاريخ(?:\s+اليوم)?|ما\s+(?:هو\s+)?(?:ال)?تاريخ(?:\s+اليوم)?|كم\s+تاريخ\s+اليوم|قديش\s+تاريخ\s+اليوم|تاريخ\s+اليوم|شو\s+اليوم|اي\s+يوم\s+اليوم|ايش\s+اليوم)" + polite, raw) or \
             re.match(r"^(?:please\s+)?(?:what\s+time\s+is\s+it|what(?:'s|\s+is)\s+the\s+(?:time|date)|"
                      r"what\s+day\s+is\s+(?:it|today)|current\s+(?:time|date))(?:\s+please)?$", low):
         return _route(UserIntent.DATETIME, "get_datetime", {})
@@ -952,7 +975,7 @@ class IntentRouter:
             return v200
 
         # 0. First-Class Web / URL Opening (Arabic & English)
-        # 0.1 Arabic Compound Browser-First (e.g. "افتح المتصفح و افتح كود التطور")
+        # 0.1 Arabic Compound Browser-First (e.g. "افتح المتصفح و افتح يوتيوب")
         m_ar_compound = re.match(
             r"^(?:ممكن\s+)?(?:افتح|شغل)?\s*(?:متصفح\s+)?"
             r"(?P<browser>كروم|جوجل\s+كروم|كومت|ايدج|إيدج|بريف|فايرفوكس|المتصفح|متصفح)\s+"
@@ -972,7 +995,7 @@ class IntentRouter:
                 "arguments": {"url": resolved_url, "browser": resolved_browser},
             }
 
-        # 0.2 Arabic Target-First with Browser (e.g. "افتح موقع كود التطور بكروم", "افتح موقع كود التطور بمتصفح كروم")
+        # 0.2 Arabic Target-First with Browser (e.g. "افتح موقع يوتيوب بكروم", "افتح موقع يوتيوب بمتصفح كروم")
         m_ar_target_br = re.match(
             r"^(?:ممكن\s+)?(?:افتح|شغل|روّح|اذهب|تصفح)?(?:\s+لي)?\s+(?:موقع|صفحة)?\s*"
             r"(?P<target>.+?)\s+(?:بمتصفح\s+|في\s+متصفح\s+|عبر\s+متصفح\s+|في\s+|عبر\s+|ب\s+|ب)"
@@ -991,7 +1014,7 @@ class IntentRouter:
                 "arguments": {"url": resolved_url, "browser": resolved_browser},
             }
 
-        # 0.3 Arabic Site-only (e.g. "افتح موقع كود التطور دوت نت", "افتح موقع يوتيوب")
+        # 0.3 Arabic Site-only (e.g. "افتح موقع مثال دوت نت", "افتح موقع يوتيوب")
         m_ar_site = re.match(
             r"^(?:ممكن\s+)?(?:افتح|شغل|روّح|اذهب|تصفح)?(?:\s+لي)?\s+(?:موقع|صفحة)\s+"
             r"(?P<target>.+?)(?:\s+لو\s+سمحت|\s+من\s+فضلك)?$",

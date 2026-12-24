@@ -195,19 +195,19 @@ def test_overlay_manager_toggle_on_top():
 
 def test_arabic_spoken_phonetic_domains_and_compound_phrases():
     """Verify Issue #14: spoken domains (دوت نت -> .net) and compound browser phrases."""
-    # 1. "كروم و افتح موقع كود التطور دوت نت"
-    r1 = IntentRouter.classify_and_route("كروم و افتح موقع كود التطور دوت نت")
+    # 1. "كروم و افتح موقع مثال دوت نت"
+    r1 = IntentRouter.classify_and_route("كروم و افتح موقع مثال دوت نت")
     assert r1 is not None
     assert r1["intent"] == UserIntent.OPEN_URL
     assert r1["name"] == "open_url"
     assert r1["arguments"]["browser"] == "chrome"
-    assert "كود التطور.net" in r1["arguments"]["url"]
+    assert "مثال.net" in r1["arguments"]["url"]
 
-    # 2. "افتح كروم و افتح موقع كود التطور دوت نت"
-    r2 = IntentRouter.classify_and_route("افتح كروم و افتح موقع كود التطور دوت نت")
+    # 2. "افتح كروم و افتح موقع مثال دوت نت"
+    r2 = IntentRouter.classify_and_route("افتح كروم و افتح موقع مثال دوت نت")
     assert r2 is not None
     assert r2["arguments"]["browser"] == "chrome"
-    assert "كود التطور.net" in r2["arguments"]["url"]
+    assert "مثال.net" in r2["arguments"]["url"]
 
     # 3. "كومت وافتح موقع جوجل دوت كوم"
     r3 = IntentRouter.classify_and_route("كومت وافتح موقع جوجل دوت كوم")
@@ -215,35 +215,35 @@ def test_arabic_spoken_phonetic_domains_and_compound_phrases():
     assert r3["arguments"]["browser"] == "comet"
     assert "جوجل.com" in r3["arguments"]["url"]
 
-    # 4. "افتح موقع كود التطور دوت نت"
-    r4 = IntentRouter.classify_and_route("افتح موقع كود التطور دوت نت")
+    # 4. "افتح موقع مثال دوت نت"
+    r4 = IntentRouter.classify_and_route("افتح موقع مثال دوت نت")
     assert r4 is not None
-    assert any(x in r4["arguments"]["url"] for x in ["كود التطور.net", "code-elta6ur.net"])
+    assert any(x in r4["arguments"]["url"] for x in ["مثال.net", "example.net"])
 
-    # 5. "كروم و افتح موقع كود التطور" (without domain extension)
-    r5 = IntentRouter.classify_and_route("كروم و افتح موقع كود التطور")
+    # 5. "كروم و افتح موقع يوتيوب" (without domain extension)
+    r5 = IntentRouter.classify_and_route("كروم و افتح موقع يوتيوب")
     assert r5 is not None
     assert r5["intent"] == UserIntent.OPEN_URL
     assert r5["arguments"]["browser"] == "chrome"
-    assert r5["arguments"]["url"] in ["https://code-elta6ur.net", "كود التطور"]
+    assert r5["arguments"]["url"] in ["https://www.youtube.com", "يوتيوب"]
 
-    # 6. "افتح موقع كود التطور بكروم"
-    r6 = IntentRouter.classify_and_route("افتح موقع كود التطور بكروم")
+    # 6. "افتح موقع يوتيوب بكروم"
+    r6 = IntentRouter.classify_and_route("افتح موقع يوتيوب بكروم")
     assert r6 is not None
     assert r6["arguments"]["browser"] == "chrome"
-    assert r6["arguments"]["url"] in ["https://code-elta6ur.net", "كود التطور"]
+    assert r6["arguments"]["url"] in ["https://www.youtube.com", "يوتيوب"]
 
-    # 7. "كود التطور دوت نت" (standalone spoken domain)
-    r7 = IntentRouter.classify_and_route("كود التطور دوت نت")
+    # 7. "مثال دوت نت" (standalone spoken domain)
+    r7 = IntentRouter.classify_and_route("مثال دوت نت")
     assert r7 is not None
     assert r7["intent"] == UserIntent.OPEN_URL
-    assert any(x in r7["arguments"]["url"] for x in ["كود التطور.net", "code-elta6ur.net"])
+    assert any(x in r7["arguments"]["url"] for x in ["مثال.net", "example.net"])
 
-    # 8. "افتح المتصفح و افتح كود التطور"
-    r8 = IntentRouter.classify_and_route("افتح المتصفح و افتح كود التطور")
+    # 8. "افتح المتصفح و افتح يوتيوب"
+    r8 = IntentRouter.classify_and_route("افتح المتصفح و افتح يوتيوب")
     assert r8 is not None
     assert r8["intent"] == UserIntent.OPEN_URL
-    assert r8["arguments"]["url"] in ["https://code-elta6ur.net", "كود التطور"]
+    assert r8["arguments"]["url"] in ["https://www.youtube.com", "يوتيوب"]
     assert r8["arguments"]["browser"] == "chrome"
 
 
@@ -255,9 +255,9 @@ async def test_launch_app_tool_website_fallback():
     import urllib.parse
     tool = LaunchAppTool()
     with patch("webbrowser.open", return_value=True):
-        res = await tool.execute(app_name="كروم و افتح موقع كود التطور دوت نت")
+        res = await tool.execute(app_name="كروم و افتح موقع مثال دوت نت")
         assert res.success is True
-        assert any(x in urllib.parse.unquote_plus(res.data["url"]) for x in ["كود التطور.net", "code-elta6ur.net"])
+        assert any(x in urllib.parse.unquote_plus(res.data["url"]) for x in ["مثال.net", "example.net"])
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows registry startup")
@@ -297,7 +297,7 @@ def test_precision_website_and_app_resolution():
     from aegis_core.automation.intent_router import IntentRouter, UserIntent, resolve_app_name, resolve_url_name
 
     # 1. URL resolution tests
-    assert resolve_url_name("موقع كود التطور") == "https://code-elta6ur.net"
+    assert resolve_url_name("موقع يوتيوب") == "https://www.youtube.com"
     assert resolve_url_name("كانفا") == "https://www.canva.com"
     assert resolve_url_name("امازون") == "https://www.amazon.com"
     assert resolve_url_name("نتفلكس") == "https://www.netflix.com"

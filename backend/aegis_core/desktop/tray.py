@@ -96,7 +96,7 @@ class TrayIconManager:
         try:
             from aegis_core.voice.wake_word import wake_word_listener
 
-            return wake_word_listener.is_running
+            return wake_word_listener.is_running()
         except Exception:
             return False
 
@@ -117,7 +117,7 @@ class TrayIconManager:
         try:
             from aegis_core.voice.wake_word import wake_word_listener
 
-            if wake_word_listener.is_running:
+            if wake_word_listener.is_running():
                 wake_word_listener.stop()
                 logger.info("Tray menu: Wake word listener disabled.")
             else:

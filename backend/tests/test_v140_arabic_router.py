@@ -27,7 +27,7 @@ def test_drives_and_folders():
 
 
 def test_agency_and_reddit():
-    assert route("افتح موقع وكالة كود التطور")[1]["url"] == "https://code-elta6ur.net"
+    assert route("افتح موقع وكالة يوتيوب")[1]["url"] == "https://www.youtube.com"
     assert route("افتح لي موقع ريديت")[1]["url"] == "https://www.reddit.com"
 
 

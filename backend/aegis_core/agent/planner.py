@@ -26,7 +26,7 @@ from typing import Any, AsyncGenerator, Callable, Dict, List, Optional
 from aegis_core.ai_runtime.base import LLMMessage
 from aegis_core.ai_runtime.router import AIRuntimeRouter, ai_router
 from aegis_core.automation.intent_router import IntentRouter
-from aegis_core.agent.replies import detect_language, localize_tool_text
+from aegis_core.agent.replies import deterministic_reply, detect_language, localize_tool_text
 from aegis_core.config import settings
 from aegis_core.memory.session_manager import SessionManager, session_manager
 from aegis_core.plugins.registry import PluginRegistry, plugin_registry
@@ -77,14 +77,35 @@ def _is_model_pull_command(text: str) -> bool:
     )
 
 
+_TOOL_LABELS = {
+    "close_application": ("إغلاق التطبيق", "closing the app"),
+    "delete_path": ("حذف الملف", "deleting the file"),
+    "power_action": ("إجراء الطاقة", "the power action"),
+    "dangerous_action": ("هذا الإجراء", "this action"),
+}
+
 def _confirmation_event(tool_name: str, tool_args: Dict[str, Any]) -> Dict[str, Any]:
+    label_ar, label_en = _TOOL_LABELS.get(tool_name, ("هذا الإجراء", "this action"))
     return {
         "type": "confirmation_required",
         "tool_name": tool_name,
         "arguments": tool_args,
-        "message_ar": f"الإجراء «{tool_name}» حسّاس ويحتاج تأكيدك قبل التنفيذ. هل أتابع؟",
-        "message_en": f"The action '{tool_name}' is sensitive and needs your confirmation before it runs. Continue?",
+        "message_ar": f"{label_ar} إجراء حسّاس ويحتاج تأكيدك قبل التنفيذ. هل أتابع؟",
+        "message_en": f"{label_en.capitalize()} is sensitive and needs your confirmation before it runs. Continue?",
     }
+
+
+def _ui_action_for(text: str):
+    import re as _re
+    raw = " ".join(str(text or "").strip().split())
+    low = raw.lower()
+    if _re.match(r"^(?:ممكن\s+)?(?:افتح|ابدأ|ابدا|انشئ|أنشئ|اعمل|بدي|عايز|اريد|أريد)(?:\s+لي)?\s+(?:محادثة|شات|دردشة)\s+جديد[ةه]?\s*[.!؟?]*$", raw) or \
+       _re.match(r"^(?:please\s+)?(?:open|start|create)?\s*(?:a\s+)?new\s+(?:chat|conversation)\s*[.!?]*$", low):
+        return "new_chat"
+    if _re.match(r"^(?:ممكن\s+)?(?:امسح|مسح|نظّ?ف|صفّ?ر)(?:\s+لي)?\s+(?:المحادثة|الشات|الدردشة)\s*[.!؟?]*$", raw) or \
+       _re.match(r"^(?:please\s+)?clear\s+(?:the\s+)?(?:chat|conversation)\s*[.!?]*$", low):
+        return "clear_chat"
+    return None
 
 
 class AgentPlanner:
@@ -186,6 +207,26 @@ class AgentPlanner:
             self.memory.add_message(session_id=session_id, role="assistant", content=content)
             yield _stream_end(content, extra)
             yield status_event("idle")
+
+        # 1.4 Deterministic simple answers + UI actions (v2.2.0):
+        # identity/date/time/greeting never reach the model, and
+        # «محادثة جديدة» is a UI action, never an app launch.
+        det = deterministic_reply(user_prompt, language=language)
+        if det:
+            async for event in _finish(det):
+                yield event
+            return
+        _ui = _ui_action_for(user_prompt)
+        if _ui:
+            yield {"type": "ui_action", "action": _ui}
+            content = (
+                "تم، فتحت لك محادثة جديدة." if _ui == "new_chat" and language == "ar"
+                else "Done, started a new chat." if _ui == "new_chat"
+                else "تم مسح المحادثة." if language == "ar" else "Chat cleared."
+            )
+            async for event in _finish(content, {"ui_action": _ui}):
+                yield event
+            return
 
         # 1.5 Teachable routines + multi-step chains + local-model pull
         # (v2.1.0). These intercept before single-intent routing so
@@ -337,6 +378,31 @@ class AgentPlanner:
                 yield status_event("idle")
                 return
 
+            # Unknown site name (not a URL): suggest, never fail raw.
+            if tool_name == "open_url":
+                _u = str(tool_args.get("url") or "")
+                if _u and not _u.lower().startswith(("http://", "https://")) and "." not in _u.split()[0]:
+                    from aegis_core.automation.intent_router import resolve_url_name
+                    _fav = {}
+                    try:
+                        from aegis_core.memory.session_manager import session_manager as _sm
+                        _fav = _sm.get_all_preferences().get("favorite_sites") or {}
+                    except Exception:
+                        _fav = {}
+                    _resolved = resolve_url_name(_u, favorites=_fav)
+                    if _resolved:
+                        tool_args = {**tool_args, "url": _resolved}
+                    else:
+                        content = (
+                            f"ما عرفت موقع «{_u}» مباشرة. قلي رابطه الكامل وبفتحه فوراً، "
+                            f"أو قلي «ابحث عن {_u}» وببحث عنه، أو احفظه كمفضل من الإعدادات حتى أعرفه دائماً."
+                            if language == "ar" else
+                            f"I don't know the site '{_u}' directly. Give me its full URL, "
+                            f"or say 'search for {_u}', or save it as a favorite in settings."
+                        )
+                        async for event in _finish(content, {"unknown_site": _u}):
+                            yield event
+                        return
             yield status_event("executing")
             yield {"type": "tool_start", "tool_name": tool_name, "arguments": tool_args}
             if on_step_event:
@@ -483,7 +549,7 @@ class AgentPlanner:
                 partial
                 or "تعذر الحصول على رد من مزود الذكاء حالياً. تحقق من الاتصال أو من موديل Ollama المحلي ثم جرّب مرة أخرى."
             )
-            yield {"type": "error", "message": f"حدث خطأ أثناء توليد الرد: {exc}"}
+            yield {"type": "error", "message": message}
             yield _stream_end(message)
             yield status_event("idle")
             return
@@ -499,7 +565,7 @@ class AgentPlanner:
 
         # Fallback response if LLM produced no text
         if not final_content.strip():
-            final_content = "عذراً، لم أتمكن من صياغة الرد حالياً. يرجى إعادة المحاولة."
+            final_content = ("ما وصلني رد من مزود الذكاء هالمرة. جرّب تعيد السؤال، أو اسألني شي بقدر أنفذه مباشرة مثل فتح موقع أو تطبيق." if language=="ar" else "The AI provider returned nothing this time. Try again, or ask me to open a site or app directly.")
             if first_token_ms is None:
                 first_token_ms = _latency_ms()
             if not speaking_announced:

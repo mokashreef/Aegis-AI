@@ -87,8 +87,8 @@ async def test_extract_screen_text_tool():
 
     mock_ocr = {
         "success": True,
-        "text": "Code Evolution - كود التطور",
-        "lines": ["Code Evolution - كود التطور"],
+        "text": "Code Evolution - يوتيوب",
+        "lines": ["Code Evolution - يوتيوب"],
         "line_count": 1,
         "word_count": 4,
         "language": "ar-SA",
@@ -104,7 +104,7 @@ async def test_extract_screen_text_tool():
             assert res.data["line_count"] == 1
             assert "Code Evolution" in res.data["text"]
             assert res.data["copied_to_clipboard"] is True
-            mock_set_clip.assert_called_once_with("Code Evolution - كود التطور")
+            mock_set_clip.assert_called_once_with("Code Evolution - يوتيوب")
 
 
 def test_intent_router_screen_ocr_arabic():

@@ -275,7 +275,8 @@ async def transcribe_audio(file: UploadFile = File(...)) -> Dict[str, Any]:
 
     cache_dir = settings.storage_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    temp_path = cache_dir / f"upload_{file.filename or 'input.webm'}"
+    import uuid as _uuid
+    temp_path = cache_dir / f"upload_{_uuid.uuid4().hex}.webm"
     stt_status = stt_engine.get_status()
 
     try:
@@ -351,7 +352,7 @@ async def transcribe_audio(file: UploadFile = File(...)) -> Dict[str, Any]:
 async def synthesize_speech(req: SpeakRequest):
     """Generates natural neural speech audio bytes (MP3) for browser/webview playback."""
     try:
-        audio_bytes = await tts_engine.synthesize_to_bytes(req.text, req.voice)
+        audio_bytes = await tts_engine.synthesize_to_bytes(req.text, req.voice, rate=getattr(req, 'rate', None))
     except Exception as exc:
         # Honest Arabic reason (e.g. TTSUnavailableError), never silence.
         logger.error("Speech synthesis failed: %s", exc)
@@ -367,7 +368,7 @@ async def synthesize_speech(req: SpeakRequest):
 @router.post("/voice/speak")
 async def speak_text(req: SpeakRequest) -> Dict[str, Any]:
     """Triggers voice speech output through Windows audio system."""
-    success = await voice_controller.speak_text(req.text, req.voice)
+    success = await voice_controller.speak_text(req.text, req.voice, rate=getattr(req, 'rate', None))
     return {"success": success, "text": req.text}
 
 
@@ -492,10 +493,15 @@ async def preview_voice(req: VoicePreviewRequest):
         if not target_text:
             target_text = "Hello, this is a sample audio preview for Aegis AI."
 
-    audio_bytes = await tts_engine.synthesize_to_bytes(target_text, voice=req.voice, rate=req.rate)
+    try:
+        audio_bytes = await tts_engine.synthesize_to_bytes(target_text, voice=req.voice, rate=req.rate)
+    except Exception as exc:
+        logger.error("Voice preview failed: %s", exc)
+        return Response(status_code=503, content="تعذر توليد معاينة الصوت حالياً. تحقق من الاتصال وجرّب صوتاً آخر.")
     if not audio_bytes:
-        return Response(status_code=500, content="Failed generating voice preview.")
-    return Response(content=audio_bytes, media_type="audio/mpeg")
+        return Response(status_code=503, content="تعذر توليد معاينة الصوت حالياً.")
+    media = "audio/wav" if audio_bytes[:4] == b"RIFF" else "audio/mpeg"
+    return Response(content=audio_bytes, media_type=media)
 
 
 @router.post("/sessions/{session_id}/clear")
@@ -511,11 +517,25 @@ async def clear_session_history(session_id: str) -> Dict[str, Any]:
 
 @router.get("/desktop/installer/status")
 async def get_installer_status() -> Dict[str, Any]:
-    """Returns the availability and metadata of the One-Click Installer."""
-    from aegis_core.desktop.installer import installer_builder
+    """One-Click builder removed in v2.2.0 (broken in the bundle);
+    the real installer is the Tauri NSIS package from Releases."""
+    return {"available": False, "removed": True,
+            "message_ar": "منشئ المثبت الداخلي أُزيل لأنه كان مكسوراً؛ المثبت الرسمي هو حزمة الإصدار من صفحة Releases.",
+            "message_en": "The in-app installer builder was removed; use the official release package."}
 
-    return installer_builder.get_status()
+@router.post("/desktop/installer/build")
+async def build_desktop_installer() -> Dict[str, Any]:
+    return {"success": False, "removed": True,
+            "error": "منشئ المثبت الداخلي أُزيل؛ نزّل المثبت الرسمي من صفحة الإصدارات.",
+            "error_en": "In-app installer builder removed; download the official installer from Releases."}
 
+@router.post("/desktop/installer/open-folder")
+async def open_installer_folder() -> Dict[str, Any]:
+    return {"success": False, "removed": True, "error": "هذه الميزة أُزيلت من التطبيق."}
+
+@router.post("/desktop/installer/run")
+async def run_desktop_installer() -> Dict[str, Any]:
+    return {"success": False, "removed": True, "error": "هذه الميزة أُزيلت من التطبيق."}
 
 @router.post("/desktop/installer/build")
 async def build_desktop_installer() -> Dict[str, Any]:
@@ -867,7 +887,7 @@ async def search_memory(q: str = Query(default=""), limit: int = Query(default=5
 async def delete_memory_message(message_id: int) -> Dict[str, Any]:
     """Permanently deletes one stored message by id."""
     if not session_manager.delete_message(message_id):
-        raise HTTPException(status_code=404, detail="Message not found in local memory.")
+        raise HTTPException(status_code=404, detail="الرسالة غير موجودة في الذاكرة المحلية.")
     return {"id": message_id, "deleted": True}
 
 

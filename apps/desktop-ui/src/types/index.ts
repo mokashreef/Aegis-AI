@@ -222,6 +222,8 @@ export interface UserSettings {
   wake_word_enabled?: boolean;
   /** Whisper model size the user picked (e.g. "base"); core may reject it. */
   stt_model?: string;
+  whisper_model_size?: string;
+  favorite_sites?: Record<string, string>;
   quick_actions: QuickActionItem[];
 }
 

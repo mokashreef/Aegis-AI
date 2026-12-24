@@ -97,8 +97,33 @@ const TOOL_TITLES: Record<string, { ar: string; en: string }> = {
   minimize_all_windows: { ar: "إظهار سطح المكتب", en: "Show desktop" },
   get_clipboard: { ar: "قراءة الحافظة", en: "Read clipboard" },
   set_clipboard: { ar: "الكتابة في الحافظة", en: "Write clipboard" },
-  create_timer: { ar: "ضبط مؤقّت", en: "Set timer" },
-  create_reminder: { ar: "إنشاء تنبيه", en: "Create reminder" },
+  set_timer: { ar: "ضبط مؤقّت", en: "Set timer" },
+  set_reminder: { ar: "إنشاء تنبيه", en: "Create reminder" },
+  cancel_reminder: { ar: "إلغاء تنبيه", en: "Cancel reminder" },
+  list_reminders: { ar: "التنبيهات", en: "Reminders" },
+  close_application: { ar: "إغلاق تطبيق", en: "Close app" },
+  delete_path: { ar: "حذف ملف", en: "Delete file" },
+  power_action: { ar: "إجراء طاقة", en: "Power" },
+  dangerous_action: { ar: "إجراء حسّاس", en: "Sensitive action" },
+  get_datetime: { ar: "التاريخ والوقت", en: "Date & time" },
+  get_weather: { ar: "الطقس", en: "Weather" },
+  get_system_telemetry: { ar: "حالة الجهاز", en: "System status" },
+  control_brightness: { ar: "السطوع", en: "Brightness" },
+  open_settings: { ar: "الإعدادات", en: "Settings" },
+  open_path: { ar: "فتح ملف أو مجلد", en: "Open file or folder" },
+  extract_screen_text: { ar: "نص الشاشة", en: "Screen text" },
+  clipboard_action: { ar: "الحافظة", en: "Clipboard" },
+  manage_notes: { ar: "الملاحظات", en: "Notes" },
+  query_document: { ar: "البحث في المستند", en: "Document search" },
+  list_windows: { ar: "النوافذ المفتوحة", en: "Open windows" },
+  list_processes: { ar: "البرامج الشغالة", en: "Running apps" },
+  focus_window: { ar: "التركيز على نافذة", en: "Focus window" },
+  focus_window_by_title: { ar: "التركيز على نافذة", en: "Focus window" },
+  snap_window: { ar: "ترتيب نافذة", en: "Snap window" },
+  list_monitors: { ar: "الشاشات", en: "Monitors" },
+  move_window_monitor: { ar: "نقل نافذة", en: "Move window" },
+  manage_virtual_desktop: { ar: "سطح مكتب افتراضي", en: "Virtual desktop" },
+  web_search: { ar: "بحث في الويب", en: "Web search" },
   control_media: { ar: "التحكم بالوسائط", en: "Media control" },
 };
 
@@ -158,8 +183,9 @@ export const ActionCard: React.FC<ActionCardProps> = ({
   const t = STRINGS[lang];
   const title =
     TOOL_TITLES[activity.toolName]?.[lang] ??
-    activity.toolName.replace(/_/g, " ");
-  const summary = argSummary(activity.arguments || {});
+    (lang === "ar" ? "تنفيذ إجراء" : "Action");
+  const rawSummary = argSummary(activity.arguments || {});
+  const summary = developerMode || !/^(https?:|\/|\\|[A-Za-z]:\\)/.test(rawSummary) ? rawSummary : "";
   const resultMessage =
     activity.status === "error"
       ? activity.result?.error || activity.result?.message

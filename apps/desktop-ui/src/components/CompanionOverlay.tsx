@@ -151,7 +151,7 @@ function dedupBubbleContent(
     (a) => a.toolName === "capture_screen" && a.status === "success"
   );
   const failed = tools.some((a) => a.status === "error");
-  if (failed) return msg.content; // errors stay explicit in the bubble
+  if (failed) return lang === "ar" ? "ما تمت العملية، والتفاصيل بالبطاقة تحت." : "That didn't complete; details are in the card below.";
   return `${shot ? t.screenshotDone : t.toolDoneShort} ${t.resultInCard}`;
 }
 
@@ -356,6 +356,7 @@ export const CompanionOverlay: React.FC = () => {
     dismissConfirmation,
     clearMessages,
     loadConversation,
+    lastUiAction,
   } = useAegisWebSocket(
     sessionId,
     handleStreamFinished,
@@ -510,6 +511,15 @@ export const CompanionOverlay: React.FC = () => {
     },
     [sessionId, loadConversation]
   );
+
+  // Core-driven UI actions («افتح لي محادثة جديدة» etc.)
+  const uiActionAtRef = useRef(0);
+  useEffect(() => {
+    if (!lastUiAction || lastUiAction.at === uiActionAtRef.current) return;
+    uiActionAtRef.current = lastUiAction.at;
+    if (lastUiAction.action === "new_chat") startNewChat();
+    if (lastUiAction.action === "clear_chat") clearMessages();
+  }, [lastUiAction, startNewChat, clearMessages]);
 
   const clearCurrentChat = useCallback(() => {
     clearMessages();
@@ -1058,8 +1068,11 @@ export const CompanionOverlay: React.FC = () => {
       label: lang === "ar" ? a.title_ar || a.title : a.title || a.title_ar,
       command: a.command,
     }));
-  const quickActions =
-    configuredQuickActions.length > 0 ? configuredQuickActions : defaultQuickActions;
+  // Respect an explicitly configured list even when all are disabled
+  // (empty row), instead of resurrecting defaults (v2.2.0).
+  const quickActions = Array.isArray(userSettings?.quick_actions)
+    ? configuredQuickActions
+    : defaultQuickActions;
 
   const iconBtn =
     "p-2 rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800/80 transition shrink-0";

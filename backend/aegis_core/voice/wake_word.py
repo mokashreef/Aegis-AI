@@ -216,6 +216,8 @@ class WakeWordListener:
         self._is_running = False
         self._desired_enabled = False
         self._starting = False
+        self._lock = threading.Lock()
+        self._generation = 0
         self._start_thread: Optional[threading.Thread] = None
         self._thread: Optional[threading.Thread] = None
         self._audio_queue: queue.Queue = queue.Queue(maxsize=50)
@@ -244,14 +246,19 @@ class WakeWordListener:
         background thread; status reports state=starting until the
         microphone loop is actually listening (or error with reason).
         """
-        self._desired_enabled = bool(enabled)
+        with self._lock:
+            self._desired_enabled = bool(enabled)
+            self._generation += 1
+            gen = self._generation
         if enabled and not self._is_running and not self._starting:
             self._starting = True
             self.last_error_ar = self.last_error_en = None
 
             def _start() -> None:
                 try:
-                    self.start()
+                    # Cancelled by a later toggle: do not start.
+                    if gen == self._generation and self._desired_enabled:
+                        self.start()
                 finally:
                     self._starting = False
 
@@ -288,24 +295,29 @@ class WakeWordListener:
         self.last_error_ar = self.last_error_en = None
 
         self._is_running = True
-        self._thread = threading.Thread(target=self._worker_loop, daemon=True, name="AegisWakeWordWorker")
+        gen = self._generation
+        self._thread = threading.Thread(target=self._worker_loop, args=(gen,), daemon=True, name="AegisWakeWordWorker")
         self._thread.start()
         logger.info("WakeWordListener started on background thread. Listening for '%s'...", self.wake_word)
         return True
 
     def stop(self) -> None:
-        """Stops the listening thread and releases the audio stream."""
-        self._desired_enabled = False
-        if not self._is_running:
-            return
-
+        """Stops listening; also cancels a pending start (v2.2.0)."""
+        with self._lock:
+            self._desired_enabled = False
+            self._generation += 1
+            gen = self._generation
+        was_running = self._is_running
         self._is_running = False
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=1.5)
-        self._thread = None
-        logger.info("WakeWordListener stopped.")
+        thread = self._thread
+        if thread and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=3.0)
+        if gen == self._generation:
+            self._thread = None
+        if was_running:
+            logger.info("WakeWordListener stopped.")
 
-    def _worker_loop(self) -> None:
+    def _worker_loop(self, generation: int = -1) -> None:
         """Main background audio loop reading from sounddevice InputStream."""
         try:
             import sounddevice as sd
@@ -343,15 +355,9 @@ class WakeWordListener:
                         continue
 
                     scores = self.engine.process_frame(chunk)
-                    current_score = scores.get(self.wake_word, 0.0)
-
-                    # Also check alternative keyword variants
+                    # Only the model the user chose may trigger.
                     max_keyword = self.wake_word
-                    max_score = current_score
-                    for k, score in scores.items():
-                        if score > max_score:
-                            max_score = score
-                            max_keyword = k
+                    max_score = scores.get(self.wake_word, 0.0)
 
                     now = time.time()
                     if max_score >= self.confidence_threshold:
@@ -384,7 +390,9 @@ class WakeWordListener:
                 self.last_error_en = "Could not open the microphone for wake word; check mic permission or use push-to-talk."
             logger.warning("Wake word audio input stream closed or unavailable: %s", exc)
         finally:
-            self._is_running = False
+            # An old worker must never switch off a newer generation.
+            if generation in (-1, self._generation):
+                self._is_running = False
 
     def _dispatch_detection(self, keyword: str, score: float) -> None:
         """Dispatches wake-word detection event to registered callbacks and unhides overlay."""

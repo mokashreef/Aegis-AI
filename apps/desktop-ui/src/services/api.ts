@@ -10,6 +10,9 @@ import {
   DocumentItem,
   DocumentQueryResult,
   ReminderItem,
+  MemoryItem,
+  OnboardingStatus,
+  VoiceServiceStatus,
 } from "../types";
 
 const API_BASE = "http://127.0.0.1:8420/api";
@@ -309,4 +312,104 @@ export async function controlMedia(action: "play_pause" | "next" | "previous" | 
     body: JSON.stringify({ action }),
   });
   return response.json();
+}
+
+// ---------------------------------------------------------------------------
+// v2.0.0 core contract. Every helper fails loudly with the core's own message
+// (or a clear network error) so the UI can be honest instead of silent.
+// ---------------------------------------------------------------------------
+
+async function readErrorMessage(response: Response): Promise<string> {
+  const data = (await response.json().catch(() => null)) as
+    | { detail?: unknown; message?: unknown; error?: unknown }
+    | null;
+  const raw = data?.detail ?? data?.message ?? data?.error;
+  if (typeof raw === "string" && raw.trim()) return raw;
+  return `HTTP ${response.status} ${response.statusText}`.trim();
+}
+
+export async function fetchHealth(): Promise<{ version?: string; [key: string]: unknown }> {
+  const response = await fetch(`${API_BASE}/health`);
+  if (!response.ok) throw new Error(await readErrorMessage(response));
+  return response.json();
+}
+
+export async function fetchVoiceServiceStatus(): Promise<VoiceServiceStatus> {
+  const response = await fetch(`${API_BASE}/voice/status`);
+  if (!response.ok) throw new Error(await readErrorMessage(response));
+  const data = await response.json();
+  // Tolerate a partial/older payload without inventing availability.
+  return {
+    stt: data?.stt ?? { available: false, reason: "unknown" },
+    tts: data?.tts ?? { available: false },
+    wakeword: data?.wakeword ?? { available: false },
+  };
+}
+
+/**
+ * Upload one push-to-talk recording for transcription.
+ * Throws with the core's message when STT is unavailable or fails.
+ */
+export async function transcribeAudio(
+  blob: Blob,
+  filename = "mic_input.webm"
+): Promise<{ text: string; language?: string }> {
+  const formData = new FormData();
+  formData.append("file", blob, filename);
+  const response = await fetch(`${API_BASE}/voice/transcribe`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!response.ok) throw new Error(await readErrorMessage(response));
+  const data = await response.json();
+  if (data && data.success === false) {
+    throw new Error(
+      (typeof data.error === "string" && data.error) ||
+        (typeof data.message === "string" && data.message) ||
+        "Transcription failed"
+    );
+  }
+  return { text: typeof data?.text === "string" ? data.text : "", language: data?.language };
+}
+
+export async function fetchOnboardingStatus(): Promise<OnboardingStatus> {
+  const response = await fetch(`${API_BASE}/onboarding/status`);
+  if (!response.ok) throw new Error(await readErrorMessage(response));
+  const data = await response.json();
+  return {
+    provider: typeof data?.provider === "string" ? data.provider : undefined,
+    ollama_available: Boolean(data?.ollama_available),
+    ollama_models: Array.isArray(data?.ollama_models) ? data.ollama_models.map(String) : [],
+    stt_available: Boolean(data?.stt_available),
+    tts_available: Boolean(data?.tts_available),
+    wakeword_available: Boolean(data?.wakeword_available),
+    hints_ar: Array.isArray(data?.hints_ar) ? data.hints_ar.map(String) : [],
+    hints_en: Array.isArray(data?.hints_en) ? data.hints_en.map(String) : [],
+  };
+}
+
+export async function searchMemory(query: string): Promise<MemoryItem[]> {
+  const response = await fetch(`${API_BASE}/memory/search?q=${encodeURIComponent(query)}`);
+  if (!response.ok) throw new Error(await readErrorMessage(response));
+  const data = await response.json();
+  const rows = Array.isArray(data) ? data : data?.results;
+  if (!Array.isArray(rows)) return [];
+  return rows.map((r: Record<string, unknown>, i: number) => ({
+    id: (r.id as string | number) ?? `row-${i}`,
+    role: typeof r.role === "string" ? r.role : "assistant",
+    content: typeof r.content === "string" ? r.content : "",
+    created_at: typeof r.created_at === "string" ? r.created_at : undefined,
+  }));
+}
+
+export async function deleteMemoryMessage(id: string | number): Promise<void> {
+  const response = await fetch(`${API_BASE}/memory/messages/${encodeURIComponent(String(id))}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) throw new Error(await readErrorMessage(response));
+}
+
+export async function clearAllMemory(): Promise<void> {
+  const response = await fetch(`${API_BASE}/memory/all`, { method: "DELETE" });
+  if (!response.ok) throw new Error(await readErrorMessage(response));
 }

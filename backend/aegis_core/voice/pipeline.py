@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 from aegis_core.config import settings
 from aegis_core.utils.logger import logger
-from aegis_core.voice.stt import stt_engine
-from aegis_core.voice.tts import tts_engine
+from aegis_core.voice.stt import STTUnavailableError, stt_engine
+from aegis_core.voice.tts import TTSUnavailableError, tts_engine
 
 
 class VoiceState(str, Enum):
@@ -30,6 +30,12 @@ class VoicePipelineController:
         self.enabled = settings.voice_enabled
         self.stt = stt_engine
         self.tts = tts_engine
+        self.last_speech_error_ar: Optional[str] = None
+        self.last_speech_error_en: Optional[str] = None
+        self.last_transcription_error_ar: Optional[str] = None
+        self.last_transcription_error_en: Optional[str] = None
+        self.last_transcription_language: Optional[str] = None
+        self.last_playback: Optional[str] = None
 
     def get_status(self) -> Dict[str, Any]:
         """Returns the current voice pipeline telemetry."""
@@ -38,6 +44,12 @@ class VoicePipelineController:
             "state": self.state.value,
             "stt": self.stt.get_status(),
             "tts": self.tts.get_status(),
+            "last_speech_error_ar": self.last_speech_error_ar,
+            "last_speech_error_en": self.last_speech_error_en,
+            "last_transcription_error_ar": self.last_transcription_error_ar,
+            "last_transcription_error_en": self.last_transcription_error_en,
+            "last_transcription_language": self.last_transcription_language,
+            "last_playback": self.last_playback,
         }
 
     async def speak_text(
@@ -51,15 +63,25 @@ class VoicePipelineController:
         logger.info("Voice synthesis triggered for %d characters.", len(text))
 
         try:
-            # 1. Attempt natural neural synthesis
-            audio_bytes = await self.tts.synthesize_to_bytes(text, voice=voice, rate=rate)
+            # 1. Attempt natural neural synthesis (raises TTSUnavailableError
+            #    with an Arabic reason on total failure - never silent).
+            try:
+                audio_bytes = await self.tts.synthesize_to_bytes(text, voice=voice, rate=rate)
+            except TTSUnavailableError as tts_exc:
+                self.last_speech_error_ar = tts_exc.message_ar
+                self.last_speech_error_en = tts_exc.message_en
+                audio_bytes = b""
             if audio_bytes:
+                self.last_speech_error_ar = self.last_speech_error_en = None
                 # Save to temporary file for Windows playback
                 temp_audio = settings.storage_dir / "cache" / "speech_output.mp3"
                 temp_audio.parent.mkdir(parents=True, exist_ok=True)
                 temp_audio.write_bytes(audio_bytes)
 
-                # Play via Windows media player asynchronously in background
+                # Play via Windows media player asynchronously in background.
+                # On macOS/Linux the file is saved for the UI to play; we do
+                # not claim local playback happened there.
+                self.last_playback = "windows_media_player" if os.name == "nt" else "saved_for_ui_playback"
                 if os.name == "nt":
                     ps_cmd = (
                         f'$player = New-Object System.Media.SoundPlayer; '
@@ -79,8 +101,16 @@ class VoicePipelineController:
                     )
                 return True
 
-            # 2. Offline fallback: Windows native SAPI5
+            # 2. Offline fallback: Windows native SAPI5 (Windows only).
+            #    Anywhere else this is an honest failure, not fake success.
+            if os.name != "nt":
+                if not self.last_speech_error_ar:
+                    self.last_speech_error_ar = "تعذر توليد الصوت، ولا يوجد بديل نطق محلي على هذا النظام."
+                    self.last_speech_error_en = "Could not synthesize speech and no local speech fallback exists on this OS."
+                logger.warning("Speech synthesis failed with no local fallback: %s", self.last_speech_error_ar)
+                return False
             logger.info("Using local Windows SAPI fallback for speech output.")
+            self.last_playback = "windows_sapi"
             clean_text = text.replace('"', '""').replace("'", "''").strip()
             if len(clean_text) > 400:
                 clean_text = clean_text[:400] + "... and more."
@@ -109,23 +139,46 @@ class VoicePipelineController:
 
         except Exception as exc:
             logger.error("Voice synthesis failed: %s", exc)
+            if not self.last_speech_error_ar:
+                self.last_speech_error_ar = "تعذر تشغيل الصوت حالياً."
+                self.last_speech_error_en = "Could not play speech right now."
             return False
         finally:
             self.state = VoiceState.IDLE
 
-    async def transcribe_audio_file(self, audio_path: Path) -> str:
-        """Transcribes an audio waveform file into text using real Faster-Whisper."""
+    async def transcribe_audio_file_detailed(self, audio_path: Path) -> Dict[str, Any]:
+        """Transcribe -> {text, language, ...}; raises STTUnavailableError
+        with an Arabic reason on failure (also stored in status)."""
         self.state = VoiceState.TRANSCRIBING
         try:
             logger.info("Transcribing audio file: %s", audio_path)
-            # Run in worker thread to prevent blocking async event loop
-            text = await asyncio.to_thread(self.stt.transcribe_file, audio_path)
-            return text
+            result = await asyncio.to_thread(self.stt.transcribe_file_detailed, audio_path)
+            self.last_transcription_language = result.get("language")
+            self.last_transcription_error_ar = self.last_transcription_error_en = None
+            return result
+        except STTUnavailableError as exc:
+            self.last_transcription_error_ar = exc.message_ar
+            self.last_transcription_error_en = exc.message_en
+            logger.error("Transcription failed: %s", exc.message_ar)
+            raise
         except Exception as exc:
+            self.last_transcription_error_ar = "تعذر تحويل الصوت إلى نص حالياً."
+            self.last_transcription_error_en = "Could not transcribe the audio right now."
             logger.error("Transcription failed: %s", exc)
-            return ""
+            raise STTUnavailableError(
+                self.last_transcription_error_ar, self.last_transcription_error_en
+            ) from exc
         finally:
             self.state = VoiceState.IDLE
+
+    async def transcribe_audio_file(self, audio_path: Path) -> str:
+        """Legacy text-only API; failure returns "" but the Arabic reason is
+        kept in get_status()['last_transcription_error_ar'] - not silent."""
+        try:
+            result = await self.transcribe_audio_file_detailed(audio_path)
+            return result.get("text", "")
+        except STTUnavailableError:
+            return ""
 
 
 # Global voice pipeline singleton

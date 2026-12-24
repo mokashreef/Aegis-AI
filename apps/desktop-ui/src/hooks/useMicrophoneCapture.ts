@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
+import { transcribeAudio } from "../services/api";
 
 export interface VADOptions {
   silenceThreshold?: number; // Normalized RMS/energy threshold (default 0.012)
@@ -10,9 +11,11 @@ export interface VADOptions {
   onNotice?: (message: string) => void;
 }
 
+export type VoiceNoticeKind = "empty" | "error" | "too_short" | "mic_denied";
+
 export function useMicrophoneCapture(
-  onTranscriptionComplete?: (text: string) => void,
-  options?: VADOptions
+  onTranscriptionComplete?: (text: string, language?: string) => void,
+  options?: VADOptions & { onNoticeKind?: (kind: VoiceNoticeKind, message: string) => void }
 ) {
   const {
     silenceThreshold = 0.012,
@@ -22,6 +25,7 @@ export function useMicrophoneCapture(
     autoStopEnabled = true,
     initialHandsFree = false,
     onNotice,
+    onNoticeKind,
   } = options || {};
 
   const [isRecording, setIsRecording] = useState(false);
@@ -45,6 +49,11 @@ export function useMicrophoneCapture(
   const isHandsFreePausedRef = useRef(false);
   const rearmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noiseFloorRef = useRef(0.005);
+  /** Push-to-talk: no VAD auto-stop; releasing the button stops. */
+  const pushToTalkRef = useRef(false);
+  const discardRef = useRef(false);
+  const onNoticeKindRef = useRef(onNoticeKind);
+  onNoticeKindRef.current = onNoticeKind;
 
   isHandsFreeRef.current = isHandsFree;
 
@@ -65,7 +74,9 @@ export function useMicrophoneCapture(
     }
   }, []);
 
-  const startRecording = useCallback(async () => {
+  const startRecording = useCallback(async (opts?: { pushToTalk?: boolean }) => {
+    pushToTalkRef.current = Boolean(opts?.pushToTalk);
+    discardRef.current = false;
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
       return;
     }
@@ -140,7 +151,7 @@ export function useMicrophoneCapture(
 
         const effectiveThreshold = Math.max(silenceThreshold, noiseFloorRef.current * 1.5);
 
-        if (autoStopEnabled) {
+        if (autoStopEnabled && !pushToTalkRef.current) {
           // Voice Activity Detection logic
           if (normalizedLevel >= effectiveThreshold) {
             if (!speechDetectedRef.current) {
@@ -171,6 +182,15 @@ export function useMicrophoneCapture(
             stopRecording();
             return;
           }
+        }
+
+        if (
+          pushToTalkRef.current &&
+          recordingStartTimeRef.current &&
+          now - recordingStartTimeRef.current >= Math.max(maxDurationMs, 30000)
+        ) {
+          stopRecording();
+          return;
         }
 
         animationFrameRef.current = requestAnimationFrame(updateVolume);
@@ -204,9 +224,23 @@ export function useMicrophoneCapture(
         setIsSpeaking(false);
 
         const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
-        if (audioBlob.size < 100) {
+        const recordedMs = Date.now() - recordingStartTimeRef.current;
+        const wasPushToTalk = pushToTalkRef.current;
+        pushToTalkRef.current = false;
+
+        if (discardRef.current) {
+          discardRef.current = false;
           setIsTranscribing(false);
           isStoppingRef.current = false;
+          return;
+        }
+
+        if (audioBlob.size < 100 || (wasPushToTalk && recordedMs < 350)) {
+          setIsTranscribing(false);
+          isStoppingRef.current = false;
+          if (wasPushToTalk && onNoticeKindRef.current) {
+            onNoticeKindRef.current("too_short", "Recording too short");
+          }
           // In hands-free mode, re-arm listening smoothly
           if (isHandsFreeRef.current && !isHandsFreePausedRef.current) {
             rearmTimerRef.current = setTimeout(() => {
@@ -218,30 +252,25 @@ export function useMicrophoneCapture(
 
         setIsTranscribing(true);
 
-        // Post to backend for lightning-fast Faster-Whisper transcription
+        // Upload to the core for transcription; surface its real error
+        // (e.g. STT unavailable) instead of failing silently.
         try {
-          const formData = new FormData();
-          formData.append("file", audioBlob, "mic_input.webm");
-
-          const response = await fetch("http://127.0.0.1:8420/api/voice/transcribe", {
-            method: "POST",
-            body: formData,
-          });
-
-          if (response.ok) {
-            const data = await response.json();
-            const text = data.text?.trim();
-            if (text && onTranscriptionComplete) {
-              onTranscriptionComplete(text);
-            } else if (data.empty) {
-              if (onNotice) {
-                onNotice("لم يتم التقاط صوت واضح، يمكنك التحدث مجدداً.");
-              }
-            }
+          const data = await transcribeAudio(audioBlob, "mic_input.webm");
+          const text = data.text?.trim();
+          if (text && onTranscriptionComplete) {
+            onTranscriptionComplete(text, data.language);
+          } else if (onNoticeKindRef.current) {
+            onNoticeKindRef.current("empty", "No clear speech captured");
+          } else if (onNotice) {
+            onNotice("لم يتم التقاط صوت واضح، يمكنك التحدث مجدداً.");
           }
         } catch (uploadErr) {
+          const message =
+            uploadErr instanceof Error ? uploadErr.message : "Transcription failed";
           console.error("Transcription upload error:", uploadErr);
-          setError("تعذر تحويل الصوت إلى نص.");
+          setError(message);
+          if (onNoticeKindRef.current) onNoticeKindRef.current("error", message);
+          else if (onNotice) onNotice(message);
         } finally {
           setIsTranscribing(false);
           isStoppingRef.current = false;
@@ -260,6 +289,9 @@ export function useMicrophoneCapture(
     } catch (err: unknown) {
       console.error("Microphone access error:", err);
       setError("المايكروفون غير متوفر أو تم رفض الإذن.");
+      if (onNoticeKindRef.current) {
+        onNoticeKindRef.current("mic_denied", "Microphone unavailable or permission denied");
+      }
       setIsRecording(false);
       setIsSpeaking(false);
     }
@@ -273,6 +305,12 @@ export function useMicrophoneCapture(
     silenceThreshold,
     stopRecording,
   ]);
+
+  /** Stop and throw the recording away (Esc while holding push-to-talk). */
+  const cancelRecording = useCallback(() => {
+    discardRef.current = true;
+    stopRecording();
+  }, [stopRecording]);
 
   const toggleRecording = useCallback(() => {
     if (isRecording) {
@@ -324,6 +362,7 @@ export function useMicrophoneCapture(
     error,
     startRecording,
     stopRecording,
+    cancelRecording,
     toggleRecording,
     toggleHandsFree,
     setHandsFreePaused,

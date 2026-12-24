@@ -109,6 +109,56 @@ class SessionManager:
                 messages.append(msg)
             return messages
 
+    def search_messages(self, query: str, limit: int = 50) -> List[Dict[str, Any]]:
+        """Full-text substring search over stored messages (newest first).
+
+        Uses LIKE with escaped wildcards so Arabic and Latin text are
+        matched literally; an empty query returns no results rather than
+        dumping the whole memory.
+        """
+        q = (query or "").strip()
+        if not q:
+            return []
+        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        with self.engine.get_connection() as conn:
+            cursor = conn.execute(
+                """
+                SELECT id, session_id, role, content, created_at
+                FROM messages
+                WHERE content LIKE ? ESCAPE '\\'
+                ORDER BY id DESC
+                LIMIT ?;
+                """,
+                (f"%{escaped}%", max(1, min(limit, 200))),
+            )
+            return [
+                {
+                    "id": row["id"],
+                    "session_id": row["session_id"],
+                    "role": row["role"],
+                    "content": row["content"],
+                    "created_at": str(row["created_at"]),
+                }
+                for row in cursor.fetchall()
+            ]
+
+    def delete_message(self, message_id: int) -> bool:
+        """Permanently deletes one stored message. True if a row was removed."""
+        with self.engine.get_connection() as conn:
+            cursor = conn.execute("DELETE FROM messages WHERE id = ?;", (message_id,))
+            return cursor.rowcount > 0
+
+    def delete_all_messages(self) -> Dict[str, int]:
+        """Permanently deletes all messages and tool-execution records.
+
+        Sessions and user preferences are kept. Returns the real deleted
+        row counts so callers never claim more than what happened.
+        """
+        with self.engine.get_connection() as conn:
+            messages = conn.execute("DELETE FROM messages;").rowcount
+            executions = conn.execute("DELETE FROM tool_executions;").rowcount
+        return {"messages_deleted": messages, "tool_executions_deleted": executions}
+
     def log_tool_execution(
         self,
         session_id: Optional[str],

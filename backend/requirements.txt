@@ -1,8 +1,12 @@
 # Aegis AI core dependencies — cross-platform (Windows / macOS / Linux).
 #
-# This is the light core that ships inside the Tauri sidecar and runs in CI
-# on every OS. Optional stacks live in sibling files:
-#   requirements-voice.txt  STT/TTS/wake-word (heavy, opt-in download)
+# This ships inside the Tauri sidecar and runs in CI on every OS.
+# v2.0.0: the voice stack (STT + wake word) is part of the core bundle so
+# push-to-talk works out of the box. Honest size cost: the voice wheels are
+# roughly 80-100MB of downloads and grow the sidecar by ~100MB+ (ctranslate2,
+# av, onnxruntime, numpy, tokenizers). Model weights are NOT bundled:
+# whisper tiny (~75MB) downloads once on first use. Sibling files:
+#   requirements-voice.txt  optional extras only (Piper offline TTS)
 #   requirements-dev.txt    tests & linting
 # Windows-only integrations are marker-gated so this file installs cleanly
 # on macOS and Linux while preserving full Windows behaviour.
@@ -20,6 +24,13 @@ pypdf>=5.0.0
 pyyaml>=6.0.1
 # Arabic/English neural TTS (light, free, no key) — must ship in sidecar
 edge-tts>=6.1.0
+
+# Voice in the bundle (v2.0.0): offline STT + English-only wake word.
+# faster-whisper pulls ctranslate2/tokenizers/av/huggingface-hub itself.
+faster-whisper>=1.0.0
+onnxruntime>=1.18.0
+numpy>=1.26.0
+sounddevice>=0.5.0
 
 # Cross-platform desktop helpers
 psutil>=5.9.8

@@ -35,11 +35,15 @@ def test_windows_only_dependencies_are_marker_gated():
         lines = [line for line in requirements.splitlines() if line.startswith(package)]
         assert lines, f"{package} missing from requirements.txt"
         assert all('sys_platform == "win32"' in line for line in lines), package
-    # Heavy voice stack must stay out of the light core.
-    for package in ("faster-whisper", "onnxruntime", "piper-tts"):
-        assert not any(
+    # v2.0.0: STT + wake-word stack ships in the bundle (push-to-talk out
+    # of the box); Piper offline TTS stays an optional extra.
+    for package in ("faster-whisper", "onnxruntime", "sounddevice", "edge-tts"):
+        assert any(
             line.startswith(package) for line in requirements.splitlines()
         ), package
+    assert not any(
+        line.startswith("piper-tts") for line in requirements.splitlines()
+    )
 
 
 def test_core_entrypoint_module_exists():

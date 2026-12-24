@@ -86,7 +86,7 @@ class ScreenOCREngine:
                     "success": False,
                     "text": "",
                     "lines": [],
-                    "error": cap_res.get("message", "Screen capture failed."),
+                    "error": cap_res.get("message") or "تعذر التقاط صورة الشاشة.",
                     "latency_ms": 0.0,
                 }
             capture_meta = cap_res
@@ -101,9 +101,19 @@ class ScreenOCREngine:
                 "success": False,
                 "text": "",
                 "lines": [],
-                "error": "No valid image provided for OCR.",
+                "error": "ما في صورة صالحة لقراءة النص منها.",
                 "latency_ms": 0.0,
             }
+
+        # 1.5 Speed: cap OCR input width (multi-monitor grabs are huge).
+        try:
+            if img.width > 1920:
+                ratio = 1920 / img.width
+                img = img.resize((1920, max(1, int(img.height * ratio))), Image.LANCZOS)
+            if img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
+        except Exception as exc:
+            logger.debug("OCR image resize skipped: %s", exc)
 
         # 2. Run Native Windows OCR
         try:
@@ -136,13 +146,22 @@ class ScreenOCREngine:
                 "capture_meta": capture_meta,
             }
 
+        except ImportError:
+            logger.debug("winocr is not installed; Windows OCR unavailable.")
+            return {
+                "success": False,
+                "text": "",
+                "lines": [],
+                "error": "محرك قراءة النص من الشاشة (OCR) غير مثبت على هذا الجهاز.",
+                "latency_ms": round((time.perf_counter() - start_time) * 1000, 2),
+            }
         except Exception as exc:
             logger.error("Native Windows OCR execution failed: %s", exc)
             return {
                 "success": False,
                 "text": "",
                 "lines": [],
-                "error": str(exc),
+                "error": "تعذرت قراءة النص من الشاشة.",
                 "latency_ms": round((time.perf_counter() - start_time) * 1000, 2),
             }
 

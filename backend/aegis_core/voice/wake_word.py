@@ -2,6 +2,13 @@
 Aegis AI - Ultra-Lightweight Local Wake Word Detection Engine.
 Runs ONNX acoustic keyword spotting models locally with zero cloud dependencies,
 zero API keys, and near-zero CPU usage at idle (< 0.5%).
+
+HONEST LIMIT (v2.0.0): the bundled openWakeWord models are ENGLISH only
+(e.g. "hey_jarvis", "alexa"). There is no ready free Arabic wake-word model,
+so wake word is an opt-in extra (settings.wake_word_enabled defaults False)
+and push-to-talk is the primary, reliable way to talk to Aegis. Models
+(~a few MB) download once on first enable. onnxruntime + numpy + sounddevice
+ship in the sidecar bundle from v2.0.0.
 """
 
 import queue
@@ -11,7 +18,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 import httpx
 
-try:  # Optional voice stack (requirements-voice.txt); core must import without it.
+import importlib.util
+
+try:  # Bundled from v2.0.0; core must still import without it (dev installs).
     import numpy as np
     import onnxruntime as ort
 except Exception:  # pragma: no cover - exercised in light-core installs
@@ -19,6 +28,16 @@ except Exception:  # pragma: no cover - exercised in light-core installs
     ort = None  # type: ignore[assignment]
 
 VOICE_STACK_AVAILABLE = np is not None and ort is not None
+SOUNDDEVICE_AVAILABLE = importlib.util.find_spec("sounddevice") is not None
+
+WAKEWORD_ENGLISH_ONLY_AR = (
+    "كلمة التنبيه تعمل بالإنجليزية فقط (hey_jarvis)؛ لا يوجد موديل عربي مجاني جاهز. "
+    "الأساس الموثوق هو زر التحدث (push-to-talk)، وكلمة التنبيه اختيار إضافي."
+)
+WAKEWORD_ENGLISH_ONLY_EN = (
+    "Wake word is English-only (hey_jarvis); no ready free Arabic model exists. "
+    "Push-to-talk is the primary input; wake word is an opt-in extra."
+)
 from aegis_core.config import settings
 from aegis_core.utils.logger import logger
 
@@ -46,6 +65,8 @@ class WakeWordEngine:
         self._rolling_mel = np.zeros((76, 32, 1), dtype=np.float32) if np is not None else None
         self._rolling_emb = np.zeros((16, 96), dtype=np.float32) if np is not None else None
         self.is_initialized = False
+        self.last_error_ar = None
+        self.last_error_en = None
 
     def ensure_models_downloaded(self) -> None:
         """Verifies presence of core feature extraction and keyword classifier ONNX models."""
@@ -73,7 +94,9 @@ class WakeWordEngine:
         if self.is_initialized:
             return True
         if not VOICE_STACK_AVAILABLE:
-            logger.info("Wake word unavailable: install backend/requirements-voice.txt.")
+            self.last_error_ar = "محرك كلمة التنبيه (onnxruntime/numpy) غير متوفر في هذه النسخة."
+            self.last_error_en = "Wake word engine (onnxruntime/numpy) is not available in this build."
+            logger.info("Wake word unavailable: onnxruntime/numpy missing.")
             return False
 
         self.ensure_models_downloaded()
@@ -82,6 +105,8 @@ class WakeWordEngine:
         emb_path = self.models_dir / "embedding_model.onnx"
 
         if not mel_path.exists() or not emb_path.exists():
+            self.last_error_ar = "تعذر تنزيل موديلات كلمة التنبيه (تحتاج إنترنت مرة واحدة عند أول تفعيل)."
+            self.last_error_en = "Could not download wake word models (internet needed once on first enable)."
             logger.warning("Core wake word feature models missing at %s", self.models_dir)
             return False
 
@@ -107,6 +132,8 @@ class WakeWordEngine:
             logger.info("WakeWordEngine initialized successfully with models: %s", list(self._classifiers.keys()))
             return True
         except Exception as exc:
+            self.last_error_ar = "تعذر تحميل موديلات كلمة التنبيه."
+            self.last_error_en = "Could not load wake word models."
             logger.error("Failed to load wake word ONNX sessions: %s", exc)
             return False
 
@@ -191,6 +218,8 @@ class WakeWordListener:
         self._audio_queue: queue.Queue = queue.Queue(maxsize=50)
         self._callbacks: List[Callable[[str, float], None]] = []
         self._last_trigger_time: float = 0.0
+        self.last_error_ar = None
+        self.last_error_en = None
 
     def register_callback(self, callback: Callable[[str, float], None]) -> None:
         """Registers a listener callback: fn(model_name: str, confidence: float)."""
@@ -200,16 +229,32 @@ class WakeWordListener:
     def is_running(self) -> bool:
         return self._is_running
 
+    def set_enabled(self, enabled: bool) -> Dict[str, object]:
+        """Toggle wake word on/off; returns the honest status either way."""
+        if enabled and not self._is_running:
+            self.start()
+        elif not enabled and self._is_running:
+            self.stop()
+        return self.get_status()
+
     def start(self) -> bool:
         """Starts background audio capture and wake-word listening loop."""
         if self._is_running:
             return True
 
+        if not SOUNDDEVICE_AVAILABLE:
+            self.last_error_ar = "مكتبة الميكروفون (sounddevice) غير متوفرة في هذه النسخة؛ استخدم زر التحدث."
+            self.last_error_en = "Microphone library (sounddevice) is not available in this build; use push-to-talk."
+            logger.error("Cannot start WakeWordListener: sounddevice missing.")
+            return False
         if not self.engine.is_initialized:
             success = self.engine.load_models()
             if not success:
+                self.last_error_ar = self.engine.last_error_ar
+                self.last_error_en = self.engine.last_error_en
                 logger.error("Cannot start WakeWordListener: Engine initialization failed.")
                 return False
+        self.last_error_ar = self.last_error_en = None
 
         self._is_running = True
         self._thread = threading.Thread(target=self._worker_loop, daemon=True, name="AegisWakeWordWorker")
@@ -233,6 +278,8 @@ class WakeWordListener:
         try:
             import sounddevice as sd
         except ImportError:
+            self.last_error_ar = "مكتبة الميكروفون (sounddevice) غير متوفرة؛ كلمة التنبيه معطلة واستخدم زر التحدث."
+            self.last_error_en = "Microphone library (sounddevice) missing; wake word disabled, use push-to-talk."
             logger.error("sounddevice is not installed. Background wake word listening disabled.")
             self._is_running = False
             return
@@ -287,6 +334,8 @@ class WakeWordListener:
                             self._dispatch_detection(max_keyword, max_score)
                             self.engine.reset_state()
         except Exception as exc:
+            self.last_error_ar = "تعذر فتح الميكروفون لكلمة التنبيه؛ تحقق من إذن الميكروفون أو استخدم زر التحدث."
+            self.last_error_en = "Could not open the microphone for wake word; check mic permission or use push-to-talk."
             logger.warning("Wake word audio input stream closed or unavailable: %s", exc)
         finally:
             self._is_running = False
@@ -310,13 +359,29 @@ class WakeWordListener:
 
     def get_status(self) -> Dict[str, object]:
         """Returns status telemetry for frontend HUD and REST API."""
+        available = bool(VOICE_STACK_AVAILABLE and SOUNDDEVICE_AVAILABLE)
+        if not available:
+            reason_ar = "كلمة التنبيه غير متاحة في هذه النسخة (onnxruntime/numpy/sounddevice). استخدم زر التحدث."
+            reason_en = "Wake word unavailable in this build (onnxruntime/numpy/sounddevice). Use push-to-talk."
+        elif self.last_error_ar:
+            reason_ar, reason_en = self.last_error_ar, self.last_error_en
+        else:
+            reason_ar, reason_en = WAKEWORD_ENGLISH_ONLY_AR, WAKEWORD_ENGLISH_ONLY_EN
         return {
+            "available": available,
+            "enabled": self._is_running,
             "is_running": self._is_running,
             "active_model": self.wake_word,
             "available_models": list(self.engine._classifiers.keys()),
             "confidence_threshold": self.confidence_threshold,
             "cooldown_seconds": self.cooldown_seconds,
             "engine_initialized": self.engine.is_initialized,
+            "model_language": "en",
+            "english_only": True,
+            "push_to_talk_primary": True,
+            "reason": reason_ar,
+            "reason_ar": reason_ar,
+            "reason_en": reason_en,
         }
 
 

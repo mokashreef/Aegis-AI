@@ -18,7 +18,7 @@ class BrightnessManager:
     def get_brightness(cls) -> Dict[str, Any]:
         """Queries current display brightness percentage."""
         if os.name != "nt":
-            return {"success": True, "brightness": cls._last_known_brightness, "platform": "non-nt"}
+            return {"success": True, "brightness": cls._last_known_brightness, "platform": "non-nt", "simulated": True}
 
         ps_cmd = (
             "(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness "
@@ -50,31 +50,42 @@ class BrightnessManager:
         cls._last_known_brightness = clamped
 
         if os.name != "nt":
-            return {"success": True, "brightness": clamped, "message": f"Brightness set to {clamped}%."}
+            return {"success": True, "brightness": clamped, "simulated": True, "message": f"Brightness set to {clamped}%."}
 
         ps_cmd = (
             f"$wmi = Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightnessMethods "
             f"-ErrorAction SilentlyContinue; "
-            f"if ($wmi) {{ $wmi | ForEach-Object {{ $_.WmiSetBrightness(1, {clamped}) }} }}"
+            f"if ($wmi) {{ $wmi | ForEach-Object {{ $_.WmiSetBrightness(1, {clamped}) }}; Write-Output 'OK' }} "
+            f"else {{ Write-Output 'NO_WMI' }}"
         )
         try:
             no_win = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-            subprocess.Popen(
+            proc = subprocess.run(
                 ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-NonInteractive", "-Command", ps_cmd],
                 shell=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                text=True,
+                timeout=6,
                 creationflags=no_win,
             )
-            logger.info("Display brightness set to %d%%.", clamped)
+            if "OK" in (proc.stdout or ""):
+                logger.info("Display brightness set to %d%%.", clamped)
+                return {
+                    "success": True,
+                    "brightness": clamped,
+                    "message": f"تم ضبط سطوع الشاشة على {clamped}%.",
+                }
+            # External monitors usually expose no WMI brightness: say so
+            # honestly instead of claiming success.
             return {
-                "success": True,
+                "success": False,
                 "brightness": clamped,
-                "message": f"Brightness set to {clamped}%.",
+                "error": "شاشتك ما بتدعم ضبط السطوع من ويندوز (غالباً شاشة خارجية)؛ جرّب أزرار الشاشة نفسها.",
             }
         except Exception as exc:
             logger.error("Failed to set brightness: %s", exc)
-            return {"success": False, "error": str(exc), "brightness": clamped}
+            return {"success": False, "error": "ما قدرت أضبط سطوع الشاشة.", "brightness": clamped}
 
     @classmethod
     def adjust_brightness(cls, delta: int) -> Dict[str, Any]:

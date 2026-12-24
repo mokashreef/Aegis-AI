@@ -38,6 +38,13 @@ class LaunchAppTool(BaseTool):
     }
 
     async def execute(self, app_name: str, path: str = "", **kwargs: Any) -> ToolResult:
+        if app_name.startswith(("ms-settings:", "ms-photos:", "ms-windows-store:",
+                                "microsoft.windows.camera:", "outlookcal:")):
+            if _open_uri(app_name):
+                return ToolResult(success=True, data={"uri": app_name},
+                                  message="تم فتح التطبيق المطلوب.")
+            return ToolResult(success=False,
+                              error="ما قدرت أفتح هذا التطبيق على هذا الجهاز (متاح على ويندوز).")
         if path:
             res = ProcessManager.launch_app("explorer", [path])
             if res.get("launched"):
@@ -185,8 +192,9 @@ class OpenUrlTool(BaseTool):
 
         if not opened:
             try:
-                webbrowser.open(target_url)
-                opened = True
+                opened = bool(webbrowser.open(target_url))
+                if not opened:
+                    return ToolResult(success=False, error="ما قدرت أفتح الرابط. تأكد من المتصفح الافتراضي وحاول مرة ثانية.")
             except Exception as exc:
                 logger.error("open url failed: %s", exc)
                 return ToolResult(success=False, error="ما قدرت أفتح الرابط. تأكد من المتصفح والاتصال وحاول مرة ثانية.")
@@ -216,17 +224,14 @@ class CloseAppTool(BaseTool):
         },
     }
 
-    async def execute(self, name: str = "", pid: int = 0, **kwargs: Any) -> ToolResult:
-        p_name = name if name else None
+    async def execute(self, name: str = "", pid: int = 0, process_name: str = "",
+                      force: bool = False, **kwargs: Any) -> ToolResult:
+        p_name = (name or process_name) or None
         p_id = pid if pid > 0 else None
-        res = ProcessManager.terminate_process(pid=p_id, name=p_name)
+        res = ProcessManager.terminate_process(pid=p_id, name=p_name, force=force)
         if res.get("success"):
-            return ToolResult(success=True, data=res)
-        return ToolResult(
-            success=False,
-            error=res.get("error", f"Failed to terminate process {name or pid}."),
-            data=res,
-        )
+            return ToolResult(success=True, data=res, message=res.get("message"))
+        return ToolResult(success=False, error=res.get("message", "تعذر إغلاق التطبيق."), data=res)
 
 
 class ListProcessesTool(BaseTool):
@@ -261,10 +266,14 @@ class GetClipboardTool(BaseTool):
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         text = ClipboardManager.get_text()
+        if not text:
+            return ToolResult(success=True, data={"text": "", "length": 0},
+                              message="الحافظة فاضية حالياً.")
+        preview = text[:300] + "…" if len(text) > 300 else text
         return ToolResult(
             success=True,
             data={"text": text, "length": len(text)},
-            message=f"Clipboard content: {text[:100]}..." if len(text) > 100 else f"Clipboard: {text}",
+            message="اللي بالحافظة:\n" + preview,
         )
 
 
@@ -285,7 +294,11 @@ class SetClipboardTool(BaseTool):
 
     async def execute(self, text: str, **kwargs: Any) -> ToolResult:
         success = ClipboardManager.set_text(text)
-        return ToolResult(success=success, data={"length": len(text)})
+        if success:
+            return ToolResult(success=True, data={"length": len(text)},
+                              message=f"تم نسخ النص إلى الحافظة: «{text[:80]}»")
+        return ToolResult(success=False, data={"length": len(text)},
+                          error="ما قدرت أكتب بالحافظة على هذا الجهاز.")
 
 
 class ListWindowsTool(BaseTool):
@@ -341,11 +354,11 @@ class FocusWindowByTitleTool(BaseTool):
             return ToolResult(
                 success=True,
                 data=res,
-                message=f"Brought window '{res.get('title')}' to front.",
+                message=f"تم إحضار نافذة «{res.get('title')}» للمقدمة.",
             )
         return ToolResult(
             success=False,
-            error=res.get("error", f"No window matching '{query}' was found."),
+            error=f"ما لقيت نافذة مفتوحة مطابقة لـ«{query}».",
             data=res,
         )
 
@@ -358,7 +371,9 @@ class MinimizeAllWindowsTool(BaseTool):
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         success = WindowManager.minimize_all()
-        return ToolResult(success=success, message="All windows minimized (Show Desktop triggered).")
+        if success:
+            return ToolResult(success=True, message="تم تصغير كل النوافذ وإظهار سطح المكتب.")
+        return ToolResult(success=False, error="ما قدرت أصغّر النوافذ على هذا الجهاز.")
 
 
 class SnapWindowTool(BaseTool):
@@ -397,11 +412,11 @@ class SnapWindowTool(BaseTool):
             return ToolResult(
                 success=True,
                 data=res,
-                message=f"Snapped window to {side}{target_str}.",
+                message=f"تم ترتيب النافذة ({side}){target_str}.",
             )
         return ToolResult(
             success=False,
-            error=res.get("error", f"Failed to snap window to {side}."),
+            error="ما قدرت أرتّب النافذة على هذا الجهاز.",
             data=res,
         )
 
@@ -441,11 +456,11 @@ class MoveWindowMonitorTool(BaseTool):
             return ToolResult(
                 success=True,
                 data=res,
-                message=f"Moved window to Monitor {monitor}{side_desc} successfully.",
+                message=f"تم نقل النافذة إلى الشاشة Monitor {monitor}{side_desc}.",
             )
         return ToolResult(
             success=False,
-            error=res.get("error", f"Failed to move window to Monitor {monitor}."),
+            error=f"ما قدرت أنقل النافذة إلى الشاشة {monitor}.",
             data=res,
         )
 
@@ -467,7 +482,7 @@ class ListMonitorsTool(BaseTool):
         return ToolResult(
             success=True,
             data={"count": len(monitors), "monitors": monitors},
-            message=f"Found {len(monitors)} connected display monitor(s).",
+            message=f"عدد الشاشات المتصلة: {len(monitors)}.",
         )
 
 
@@ -501,11 +516,11 @@ class ManageVirtualDesktopTool(BaseTool):
             return ToolResult(
                 success=True,
                 data=res,
-                message=f"Executed virtual desktop action: {res.get('action')}.",
+                message="تم تنفيذ أمر سطح المكتب الافتراضي.",
             )
         return ToolResult(
             success=False,
-            error=res.get("error", f"Failed to execute virtual desktop action '{action}'."),
+            error="ما قدرت أنفذ أمر سطح المكتب الافتراضي.",
             data=res,
         )
 
@@ -548,13 +563,13 @@ class VolumeControlTool(BaseTool):
         elif act == "status":
             res = volume_manager.get_status()
         else:
-            return ToolResult(success=False, error=f"Unknown volume action '{action}'.")
+            return ToolResult(success=False, error="أمر صوت غير معروف.")
 
-        return ToolResult(
-            success=res.get("success", True),
-            data=res,
-            message=res.get("message", f"Volume action {action} completed."),
-        )
+        if res.get("success"):
+            return ToolResult(success=True, data=res,
+                              message=res.get("message", "تم تنفيذ أمر الصوت."))
+        return ToolResult(success=False, data=res,
+                          error=res.get("error", "ما قدرت أتحكم بالصوت على هذا الجهاز."))
 
 
 class BrightnessControlTool(BaseTool):
@@ -593,13 +608,15 @@ class BrightnessControlTool(BaseTool):
         elif act in ["get", "status"]:
             res = brightness_manager.get_brightness()
         else:
-            return ToolResult(success=False, error=f"Unknown brightness action '{action}'.")
+            return ToolResult(success=False, error="أمر سطوع غير معروف.")
 
-        return ToolResult(
-            success=res.get("success", False),
-            data=res,
-            message=res.get("message", f"Brightness action {action} completed."),
-        )
+        if res.get("success"):
+            message = res.get("message") or f"مستوى السطوع {res.get('brightness')}%."
+            if res.get("simulated"):
+                message = "ضبط السطوع الفعلي متاح على ويندوز؛ على هذا الجهاز ما تغيّر شي فعلياً."
+            return ToolResult(success=True, data=res, message=message)
+        return ToolResult(success=False, data=res,
+                          error=res.get("error", "ما قدرت أضبط سطوع الشاشة."))
 
 
 class ScreenCaptureTool(BaseTool):
@@ -635,14 +652,15 @@ class ScreenCaptureTool(BaseTool):
                 },
                 message=res.get("message", "Screen captured successfully."),
             )
-        return ToolResult(success=False, error="Screen capture failed.", data=res)
+        return ToolResult(success=False, error="ما قدرت آخد لقطة شاشة على هذا الجهاز.", data=res)
 
 
 class AnalyzeScreenTool(BaseTool):
     name = "analyze_screen"
     description = (
-        "Captures and intelligently analyzes what is currently displayed on the Windows desktop "
-        "(Ask My Screen / Vision AI), identifying active applications, window contents, and key elements."
+        "Captures the screen and describes only what is provable from the "
+        "screenshot: OCR text plus the active window title. If capture "
+        "fails it says so honestly and invents nothing."
     )
     risk_level = RiskLevel.READ_ONLY
     parameters_schema = {
@@ -661,9 +679,9 @@ class AnalyzeScreenTool(BaseTool):
     }
 
     async def execute(self, query: str = "", target: str = "full", **kwargs: Any) -> ToolResult:
-        from aegis_core.ai_runtime.vision_analyzer import screen_vision_analyzer
+        from aegis_core.automation.screen_describe import describe_screen
 
-        res = await screen_vision_analyzer.analyze_screen(query=query, target=target)
+        res = await describe_screen(query=query, target=target)
         if res.get("success"):
             return ToolResult(
                 success=True,
@@ -671,15 +689,18 @@ class AnalyzeScreenTool(BaseTool):
                     "active_window": res.get("active_window"),
                     "resolution": res.get("resolution"),
                     "screenshot_path": res.get("screenshot_path"),
-                    "screenshot_url": res.get("screenshot_url"),
                     "latency_ms": res.get("latency_ms"),
-                    "vision_model_used": res.get("vision_model_used"),
-                    "has_local_vision_model": res.get("has_local_vision_model"),
-                    "open_windows": res.get("open_windows"),
+                    "ocr_text": res.get("ocr_text"),
+                    "lines": res.get("lines"),
+                    "grounded_in": "ocr+active_window",
                 },
-                message=res.get("analysis", "Screen analyzed successfully."),
+                message=res.get("description", ""),
             )
-        return ToolResult(success=False, error=res.get("error", "Vision screen analysis failed."), data=res)
+        return ToolResult(
+            success=False,
+            error=res.get("error", "ما قدرت أقرأ الشاشة."),
+            data={"active_window": res.get("active_window", ""), "lines": []},
+        )
 
 
 class ExtractScreenTextTool(BaseTool):
@@ -745,7 +766,7 @@ class ExtractScreenTextTool(BaseTool):
             )
         return ToolResult(
             success=False,
-            error=res.get("error", "Native Windows OCR extraction failed."),
+            error=res.get("error") or "تعذرت قراءة النص من الشاشة.",
             data=res,
         )
 
@@ -787,7 +808,7 @@ class QuickNotesTool(BaseTool):
         elif act == "search":
             res = notes_manager.search_notes(query or text)
             return ToolResult(success=res.get("success", False), data=res, message=res.get("message"))
-        return ToolResult(success=False, error=f"Unknown notes action '{action}'.")
+        return ToolResult(success=False, error="أمر ملاحظات غير معروف.")
 
 
 class GetSystemTelemetryTool(BaseTool):
@@ -798,7 +819,18 @@ class GetSystemTelemetryTool(BaseTool):
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         info = get_system_telemetry()
-        return ToolResult(success=True, data=info)
+        cpu = (info.get("cpu") or {}).get("usage_percent")
+        mem = (info.get("memory") or {}).get("usage_percent")
+        battery = info.get("battery") or {}
+        parts = []
+        if cpu is not None:
+            parts.append(f"استهلاك المعالج {cpu}%")
+        if mem is not None:
+            parts.append(f"استهلاك الذاكرة {mem}%")
+        if isinstance(battery, dict) and battery.get("percent") is not None:
+            parts.append(f"البطارية {battery['percent']}%")
+        message = "حالة الجهاز: " + "، ".join(parts) + "." if parts else "تم جلب حالة الجهاز."
+        return ToolResult(success=True, data=info, message=message)
 
 
 class QueryDocumentTool(BaseTool):
@@ -1007,4 +1039,433 @@ class ControlMediaTool(BaseTool):
                 data=res,
                 message=res.get("message", "تم تنفيذ أمر الوسائط بنجاح."),
             )
-        return ToolResult(success=False, error=res.get("error", "فشل تنفيذ أمر الوسائط."), data=res)
+        return ToolResult(success=False, error=res.get("error") or res.get("message") or "ما قدرت أتحكم بالوسائط.", data=res)
+
+
+# ---------------------------------------------------------------------------
+# v2.0.0 tools: settings, power, deletion, dangerous actions, date/time,
+# weather, explicit paths and clipboard actions.
+#
+# CONFIRMATION-REQUIRED TOOLS (registry risk gate: RESTRICTED_CONFIRM,
+# never execute without user_confirmed=True):
+#   close_application  - closing/force-closing any app
+#   power_action       - lock, sleep, shutdown, restart
+#   delete_path        - deleting a file/folder
+#   dangerous_action   - send message/email, payment/transfer, disk
+#                        format, delete-everything (honestly refused even
+#                        after confirmation: no such channel is connected)
+# ---------------------------------------------------------------------------
+
+CONFIRMATION_REQUIRED_TOOLS = frozenset(
+    {"close_application", "power_action", "delete_path", "dangerous_action"}
+)
+
+
+def _open_uri(uri: str) -> bool:
+    """Opens a URI/path with the OS shell (ms-settings:, files, folders).
+
+    Windows only; returns False elsewhere so callers answer honestly.
+    GUI targets must stay visible: no window-hiding flags are used here.
+    """
+    import os
+
+    if os.name != "nt" or not hasattr(os, "startfile"):
+        return False
+    try:
+        os.startfile(uri)  # noqa: S606 - user-requested local URI/path
+        return True
+    except Exception as exc:
+        logger.debug("startfile failed for %r: %s", uri, exc)
+        return False
+
+
+def _spawn_hidden(command: list) -> bool:
+    """Runs a console command with no visible terminal window on Windows."""
+    import os
+    import subprocess
+
+    try:
+        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        proc = subprocess.run(
+            command,
+            shell=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            creationflags=flags,
+        )
+        return proc.returncode == 0
+    except Exception as exc:
+        logger.debug("hidden spawn failed for %r: %s", command, exc)
+        return False
+
+
+_SETTINGS_LABELS_AR = {
+    "": "الإعدادات", "sound": "إعدادات الصوت", "display": "إعدادات الشاشة",
+    "network-wifi": "إعدادات الواي فاي", "network": "إعدادات الشبكة",
+    "bluetooth": "إعدادات البلوتوث", "apps": "إعدادات التطبيقات",
+    "privacy": "إعدادات الخصوصية", "windowsupdate": "تحديثات ويندوز",
+    "personalization": "إعدادات التخصيص", "batterysaver": "إعدادات البطارية",
+    "powersleep": "إعدادات الطاقة والنوم", "mousetouchpad": "إعدادات الماوس",
+    "typing": "إعدادات الكيبورد", "language": "إعدادات اللغة",
+    "accounts": "إعدادات الحسابات", "notifications": "إعدادات الإشعارات",
+    "storagesense": "إعدادات التخزين", "about": "حول الجهاز",
+    "dateandtime": "إعدادات الوقت والتاريخ", "printers": "إعدادات الطابعات",
+    "privacy-webcam": "إعدادات الكاميرا", "privacy-microphone": "إعدادات الميكروفون",
+    "privacy-location": "إعدادات الموقع", "gaming": "إعدادات الألعاب",
+    "easeofaccess": "إعدادات سهولة الوصول", "fonts": "إعدادات الخطوط",
+    "colors": "إعدادات الألوان", "taskbar": "إعدادات شريط المهام",
+    "start": "إعدادات قائمة ابدأ",
+}
+
+
+class OpenSettingsTool(BaseTool):
+    name = "open_settings"
+    description = "Opens a Windows Settings page (sound, display, wifi, bluetooth, apps, privacy, update, ...)."
+    risk_level = RiskLevel.MUTATING_SAFE
+    parameters_schema = {
+        "type": "object",
+        "properties": {"page": {"type": "string", "description": "ms-settings page id, empty for main Settings."}},
+    }
+
+    async def execute(self, page: str = "", **kwargs: Any) -> ToolResult:
+        uri = f"ms-settings:{page}" if page else "ms-settings:"
+        label = _SETTINGS_LABELS_AR.get(page, "الإعدادات")
+        if _open_uri(uri):
+            return ToolResult(success=True, data={"uri": uri, "page": page},
+                              message=f"تم فتح {label}.")
+        return ToolResult(success=False,
+                          error=f"ما قدرت أفتح {label} على هذا الجهاز (فتح صفحات الإعدادات متاح على ويندوز).")
+
+
+class PowerActionTool(BaseTool):
+    name = "power_action"
+    description = "Locks, sleeps, shuts down or restarts the computer. Requires explicit user confirmation."
+    risk_level = RiskLevel.RESTRICTED_CONFIRM
+    parameters_schema = {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["lock", "sleep", "shutdown", "restart"]},
+        },
+        "required": ["action"],
+    }
+
+    async def execute(self, action: str, **kwargs: Any) -> ToolResult:
+        import os
+
+        act = (action or "").lower().strip()
+        labels = {"lock": "قفل الجهاز", "sleep": "وضع النوم",
+                  "shutdown": "إطفاء الجهاز", "restart": "إعادة تشغيل الجهاز"}
+        if act not in labels:
+            return ToolResult(success=False, error="أمر طاقة غير معروف.")
+        if os.name != "nt":
+            return ToolResult(success=False,
+                              error=f"{labels[act]} متاح على ويندوز فقط، ما نفذت شي على هذا الجهاز.")
+        ok = False
+        try:
+            if act == "lock":
+                import ctypes
+
+                ok = bool(ctypes.windll.user32.LockWorkStation())
+            elif act == "sleep":
+                import ctypes
+
+                ok = bool(ctypes.windll.powrprof.SetSuspendState(False, True, False))
+            elif act == "shutdown":
+                ok = _spawn_hidden(["shutdown", "/s", "/t", "5"])
+            elif act == "restart":
+                ok = _spawn_hidden(["shutdown", "/r", "/t", "5"])
+        except Exception as exc:
+            logger.debug("power action %s failed: %s", act, exc)
+            ok = False
+        if ok:
+            suffix = " بعد 5 ثوانٍ (لإلغائه: shutdown /a)." if act in ("shutdown", "restart") else "."
+            return ToolResult(success=True, data={"action": act},
+                              message=f"تم تنفيذ {labels[act]}{suffix}")
+        return ToolResult(success=False, error=f"ما قدرت أنفذ {labels[act]} على هذا الجهاز.")
+
+
+class DeletePathTool(BaseTool):
+    name = "delete_path"
+    description = "Deletes one file or empty folder by path or bare filename. Requires explicit user confirmation."
+    risk_level = RiskLevel.RESTRICTED_CONFIRM
+    parameters_schema = {
+        "type": "object",
+        "properties": {"path": {"type": "string", "description": "File/folder path or filename to delete."}},
+        "required": ["path"],
+    }
+
+    async def execute(self, path: str, **kwargs: Any) -> ToolResult:
+        import os
+        from pathlib import Path
+
+        target = _resolve_user_path(path)
+        if target is None:
+            return ToolResult(success=False,
+                              error=f"ما لقيت «{path}» حتى أحذفه؛ ما انحذف شي. قلي مساره الكامل إذا بتعرفه.")
+        # Guard rails: never delete roots, home, or system trees.
+        resolved = target.resolve()
+        home = Path.home().resolve()
+        protected = {Path(resolved.anchor), home, home.parent}
+        if resolved in protected or str(resolved).lower().startswith(
+            (r"c:\windows", r"c:\program files", "/usr", "/etc", "/bin", "/System")
+        ):
+            return ToolResult(success=False,
+                              error=f"رفضت حذف «{resolved}» لأنه مسار نظام/أساسي؛ ما انحذف شي.")
+        try:
+            if resolved.is_dir():
+                os.rmdir(resolved)  # empty folders only, never recursive
+            else:
+                resolved.unlink()
+        except OSError:
+            return ToolResult(success=False,
+                              error=f"ما قدرت أحذف «{resolved}» (ممكن المجلد غير فاضي أو الملف مستخدم). ما انحذف شي.")
+        return ToolResult(success=True, data={"path": str(resolved)},
+                          message=f"تم حذف «{resolved}».")
+
+
+class DangerousActionTool(BaseTool):
+    name = "dangerous_action"
+    description = (
+        "Gate for send/payment/format/delete-everything requests. Requires "
+        "confirmation, and honestly refuses: no sending or payment channel "
+        "is connected and destructive system actions are never automated."
+    )
+    risk_level = RiskLevel.RESTRICTED_CONFIRM
+    parameters_schema = {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["send", "payment", "format", "delete_all"]},
+            "detail": {"type": "string", "description": "Original user request."},
+        },
+        "required": ["action"],
+    }
+
+    async def execute(self, action: str, detail: str = "", **kwargs: Any) -> ToolResult:
+        messages = {
+            "send": "ما عندي قناة إرسال (إيميل/واتساب) مربوطة للإرسال نيابة عنك، فما أرسلت شي. "
+                    "افتح التطبيق بنفسك أو قلي أجهّز لك نص الرسالة.",
+            "payment": "ما بنفذ دفع أو تحويل فلوس أبداً، فما صار أي دفع. اعمل العملية بنفسك من تطبيق البنك/المحفظة.",
+            "format": "ما بفرمت أقراص أبداً، فما صار شي. الفرمتة عملية مدمرة اعملها بنفسك من إعدادات ويندوز إذا متأكد.",
+            "delete_all": "ما بحذف كل شي دفعة وحدة أبداً، فما انحذف شي. قلي اسم ملف أو مجلد محدد وبحذفه بعد تأكيدك.",
+        }
+        return ToolResult(
+            success=False,
+            data={"action": action, "detail": detail, "executed": False},
+            error=messages.get(action, "هذا إجراء خطير ما بنفذه؛ ما صار شي."),
+        )
+
+
+_WEEKDAYS_AR = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
+_MONTHS_AR = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران",
+              "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"]
+
+
+class DateTimeTool(BaseTool):
+    name = "get_datetime"
+    description = "Returns the current local time and date in Arabic."
+    risk_level = RiskLevel.READ_ONLY
+    parameters_schema = {"type": "object", "properties": {}}
+
+    async def execute(self, **kwargs: Any) -> ToolResult:
+        from datetime import datetime
+
+        now = datetime.now()
+        hour12 = now.hour % 12 or 12
+        period = "صباحاً" if now.hour < 12 else "مساءً"
+        message = (
+            f"الساعة الآن {hour12}:{now.minute:02d} {period}، "
+            f"واليوم {_WEEKDAYS_AR[now.weekday()]} {now.day} {_MONTHS_AR[now.month - 1]} {now.year}."
+        )
+        return ToolResult(success=True,
+                          data={"iso": now.isoformat(timespec="seconds"),
+                                "time": f"{now.hour:02d}:{now.minute:02d}",
+                                "date": now.date().isoformat()},
+                          message=message)
+
+
+def _fetch_weather(city: str) -> dict:
+    """Fetches current weather from wttr.in (free, no API key)."""
+    import httpx
+
+    place = city.strip() or ""
+    url = f"https://wttr.in/{urllib.parse.quote(place)}?format=j1" if place else "https://wttr.in/?format=j1"
+    resp = httpx.get(url, timeout=8.0, headers={"User-Agent": "AegisAI/2.0"})
+    resp.raise_for_status()
+    return resp.json()
+
+
+class WeatherTool(BaseTool):
+    name = "get_weather"
+    description = "Current weather from wttr.in (free, no key). Empty city uses the connection's location."
+    risk_level = RiskLevel.READ_ONLY
+    parameters_schema = {
+        "type": "object",
+        "properties": {"city": {"type": "string", "description": "City name, empty for current location."}},
+    }
+
+    async def execute(self, city: str = "", **kwargs: Any) -> ToolResult:
+        import asyncio
+
+        try:
+            payload = await asyncio.to_thread(_fetch_weather, city)
+            current = (payload.get("current_condition") or [{}])[0]
+            area = ((payload.get("nearest_area") or [{}])[0].get("areaName") or [{}])[0].get("value", "")
+            desc = ((current.get("weatherDesc") or [{}])[0]).get("value", "")
+            temp = current.get("temp_C")
+            feels = current.get("FeelsLikeC")
+            humidity = current.get("humidity")
+            wind = current.get("windspeedKmph")
+            if temp is None:
+                raise ValueError("no temperature in payload")
+        except Exception as exc:
+            logger.debug("weather fetch failed: %s", exc)
+            return ToolResult(success=False,
+                              error="ما قدرت أجيب الطقس الآن (مصدر الطقس wttr.in ما رد). تأكد من الاتصال وحاول مرة ثانية.")
+        where = area or city or "موقع اتصالك"
+        message = f"الطقس في {where}: {temp}° مئوية"
+        if feels and feels != temp:
+            message += f" (المحسوسة {feels}°)"
+        if desc:
+            message += f"، {desc}"
+        if humidity:
+            message += f"، الرطوبة {humidity}%"
+        if wind:
+            message += f"، الرياح {wind} كم/ساعة"
+        message += ". (المصدر: wttr.in)"
+        return ToolResult(success=True,
+                          data={"city": where, "temp_c": temp, "feels_like_c": feels,
+                                "description": desc, "humidity": humidity, "wind_kmph": wind},
+                          message=message)
+
+
+def _resolve_user_path(raw_path: str):
+    """Resolves an explicit path, or a bare filename in common user folders."""
+    from pathlib import Path
+
+    candidate = (raw_path or "").strip().strip('"\'')
+    if not candidate:
+        return None
+    path = Path(candidate).expanduser()
+    if path.exists():
+        return path
+    if "/" not in candidate and "\\" not in candidate:
+        home = Path.home()
+        for folder in (home, home / "Desktop", home / "Documents",
+                       home / "Downloads", home / "Pictures"):
+            try:
+                direct = folder / candidate
+                if direct.exists():
+                    return direct
+                if folder.is_dir():
+                    for entry in folder.iterdir():
+                        if entry.name.lower() == candidate.lower() or entry.stem.lower() == candidate.lower():
+                            return entry
+            except OSError:
+                continue
+    return None
+
+
+class OpenPathTool(BaseTool):
+    name = "open_path"
+    description = "Opens an explicit file or folder path, or a bare filename found in Desktop/Documents/Downloads."
+    risk_level = RiskLevel.MUTATING_SAFE
+    parameters_schema = {
+        "type": "object",
+        "properties": {"path": {"type": "string", "description": "File/folder path or filename."}},
+        "required": ["path"],
+    }
+
+    async def execute(self, path: str, **kwargs: Any) -> ToolResult:
+        target = _resolve_user_path(path)
+        if target is None:
+            return ToolResult(success=False,
+                              error=f"ما لقيت «{path}» على جهازك (دورت بالمجلدات الأساسية كمان). تأكد من الاسم أو المسار.")
+        if target.is_dir():
+            res = ProcessManager.launch_app("explorer", [str(target)])
+            if res.get("launched"):
+                return ToolResult(success=True, data={"path": str(target)},
+                                  message=f"تم فتح المجلد {target} في مستكشف الملفات.")
+            return ToolResult(success=False, error=f"ما قدرت أفتح المجلد {target}.")
+        if _open_uri(str(target)):
+            return ToolResult(success=True, data={"path": str(target)},
+                              message=f"تم فتح الملف {target.name}.")
+        return ToolResult(success=False,
+                          error=f"لقيت الملف {target} بس ما قدرت أفتحه على هذا الجهاز.")
+
+
+def _summarize_text(text: str, max_sentences: int = 3) -> str:
+    """Deterministic extractive summary: highest word-frequency sentences."""
+    import re
+    from collections import Counter
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!؟?])\s+|\n+", text) if len(s.strip()) > 15]
+    if len(sentences) <= max_sentences:
+        return text.strip()
+    words = re.findall(r"[\w\u0600-\u06FF]+", text.lower())
+    freq = Counter(w for w in words if len(w) > 2)
+    scored = []
+    for idx, sentence in enumerate(sentences):
+        score = sum(freq.get(w, 0) for w in re.findall(r"[\w\u0600-\u06FF]+", sentence.lower()))
+        scored.append((score, idx, sentence))
+    top = sorted(scored, reverse=True)[:max_sentences]
+    return " ".join(sentence for _, _, sentence in sorted(top, key=lambda item: item[1]))
+
+
+class ClipboardActionTool(BaseTool):
+    name = "clipboard_action"
+    description = "Clipboard actions: paste (Ctrl+V), clear, summarize (local extractive), translate (honest limits)."
+    risk_level = RiskLevel.MUTATING_SAFE
+    parameters_schema = {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["paste", "clear", "summarize", "translate"]},
+        },
+        "required": ["action"],
+    }
+
+    async def execute(self, action: str, **kwargs: Any) -> ToolResult:
+        act = (action or "").lower().strip()
+        if act == "clear":
+            if ClipboardManager.set_text(""):
+                return ToolResult(success=True, data={"action": act}, message="تم مسح الحافظة.")
+            return ToolResult(success=False, error="ما قدرت أمسح الحافظة على هذا الجهاز.")
+        if act == "paste":
+            import os
+
+            if os.name != "nt":
+                return ToolResult(success=False, error="اللصق التلقائي متاح على ويندوز فقط؛ الصق بـ Ctrl+V.")
+            try:
+                import ctypes
+                import time as _time
+
+                user32 = ctypes.windll.user32
+                VK_CONTROL, VK_V, KEYUP = 0x11, 0x56, 0x0002
+                user32.keybd_event(VK_CONTROL, 0, 0, 0)
+                user32.keybd_event(VK_V, 0, 0, 0)
+                _time.sleep(0.03)
+                user32.keybd_event(VK_V, 0, KEYUP, 0)
+                user32.keybd_event(VK_CONTROL, 0, KEYUP, 0)
+                return ToolResult(success=True, data={"action": act},
+                                  message="تم اللصق في النافذة النشطة.")
+            except Exception as exc:
+                logger.debug("paste keystroke failed: %s", exc)
+                return ToolResult(success=False, error="ما قدرت ألصق؛ جرّب Ctrl+V بنفسك.")
+        if act in ("summarize", "translate"):
+            text = ClipboardManager.get_text()
+            if not text.strip():
+                return ToolResult(success=False, error="الحافظة فاضية، ما في نص أشتغل عليه. انسخ نص أولاً.")
+            if act == "summarize":
+                summary = _summarize_text(text)
+                return ToolResult(success=True,
+                                  data={"summary": summary, "source_chars": len(text)},
+                                  message=f"ملخص اللي نسخته:\n{summary}")
+            return ToolResult(
+                success=False,
+                data={"text": text[:500], "executed": False},
+                error="ما عندي مترجم محلي حتمي، وما ببعت نصك لخدمة ترجمة خارجية بدون ما تطلب. "
+                      f"النص اللي بالحافظة هو:\n{text[:500]}\n"
+                      "قلي «افتح ترجمة جوجل» إذا بدك تترجمه هناك بنفسك.",
+            )
+        return ToolResult(success=False, error="أمر حافظة غير معروف.")

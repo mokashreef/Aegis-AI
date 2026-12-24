@@ -97,33 +97,69 @@ class ProcessManager:
             }
 
     @staticmethod
-    def terminate_process(pid: Optional[int] = None, name: Optional[str] = None) -> Dict[str, Any]:
-        """Safely terminates an application process by PID or name."""
+    def terminate_process(
+        pid: Optional[int] = None, name: Optional[str] = None, force: bool = False
+    ) -> Dict[str, Any]:
+        """Terminates an application process by PID or name.
+
+        Name matching ignores case and the .exe suffix, so "chrome",
+        "Chrome" and "chrome.exe" all match the same process. With
+        force=True the process is killed immediately; otherwise it is
+        asked to terminate first. Errors are reported in plain Arabic,
+        never as raw OS error strings.
+        """
         terminated = []
         errors = []
+
+        def _stop(proc: "psutil.Process", label: str) -> None:
+            if force:
+                proc.kill()
+            else:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3.0)
+                except psutil.TimeoutExpired:
+                    proc.kill()
+            terminated.append({"pid": proc.pid, "name": label})
 
         if pid is not None:
             try:
                 proc = psutil.Process(pid)
-                proc_name = proc.name()
-                proc.terminate()
-                proc.wait(timeout=3.0)
-                terminated.append({"pid": pid, "name": proc_name})
-            except Exception as exc:
-                errors.append({"pid": pid, "error": str(exc)})
-
-        elif name is not None:
+                _stop(proc, proc.name())
+            except psutil.NoSuchProcess:
+                errors.append({"pid": pid, "error": "العملية غير موجودة أصلاً."})
+            except psutil.AccessDenied:
+                errors.append({"pid": pid, "error": "ويندوز رفض إغلاق العملية (صلاحيات)."})
+            except Exception:
+                errors.append({"pid": pid, "error": "تعذر إغلاق العملية."})
+        elif name:
+            target = name.strip().lower()
+            if target.endswith(".exe"):
+                target = target[:-4]
             for proc in psutil.process_iter(["pid", "name"]):
                 try:
-                    if proc.info["name"] and proc.info["name"].lower() == name.lower():
-                        p = psutil.Process(proc.info["pid"])
-                        p.terminate()
-                        terminated.append({"pid": proc.info["pid"], "name": name})
-                except Exception as exc:
-                    errors.append({"pid": proc.info["pid"], "error": str(exc)})
+                    proc_name = (proc.info.get("name") or "").lower()
+                    stem = proc_name[:-4] if proc_name.endswith(".exe") else proc_name
+                    if stem == target:
+                        _stop(psutil.Process(proc.info["pid"]), proc.info["name"])
+                except psutil.NoSuchProcess:
+                    continue
+                except psutil.AccessDenied:
+                    errors.append({"pid": proc.info.get("pid"),
+                                   "error": "ويندوز رفض إغلاق العملية (صلاحيات)."})
+                except Exception:
+                    errors.append({"pid": proc.info.get("pid"),
+                                   "error": "تعذر إغلاق العملية."})
 
+        if terminated:
+            message = f"تم إغلاق {terminated[0]['name']}."
+        elif errors:
+            message = errors[0]["error"]
+        else:
+            message = f"ما لقيت تطبيق شغال باسم «{name}» حتى أغلقه." if name else "ما حددت شو أغلق."
         return {
             "success": len(terminated) > 0,
             "terminated": terminated,
             "errors": errors,
+            "message": message,
         }

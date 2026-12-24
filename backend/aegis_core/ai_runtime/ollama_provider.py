@@ -68,14 +68,14 @@ class OllamaProvider(LLMProvider):
         """Checks whether ollama executable exists on the Windows host."""
         return OllamaProvider.get_ollama_executable() is not None
 
-    async def probe_health(self) -> Dict[str, Any]:
+    async def probe_health(self, timeout_seconds: float = 1.5) -> Dict[str, Any]:
         """Performs deep health inspection of the Ollama server and installed models."""
         installed_on_host = self.is_ollama_installed()
         models = []
         server_running = False
 
         try:
-            async with httpx.AsyncClient(trust_env=False, timeout=1.5) as client:
+            async with httpx.AsyncClient(trust_env=False, timeout=timeout_seconds) as client:
                 res = await client.get(f"{self.base_url}/api/tags")
                 if res.status_code == 200:
                     server_running = True

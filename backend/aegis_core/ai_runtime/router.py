@@ -7,6 +7,7 @@ import time
 from typing import Any, AsyncGenerator, Dict, List, Optional
 from aegis_core.ai_runtime.base import LLMChunk, LLMMessage, LLMProvider, LLMResponse
 from aegis_core.ai_runtime.ollama_provider import OllamaProvider
+from aegis_core.ai_runtime.openai_compatible_provider import OpenAICompatibleProvider
 from aegis_core.ai_runtime.pollinations_provider import PollinationsProvider
 from aegis_core.config import settings
 from aegis_core.utils.logger import logger
@@ -17,6 +18,8 @@ class AIRuntimeRouter:
 
     def __init__(self):
         self.ollama = OllamaProvider()
+        # Optional BYOK; unconfigured (and never probed) unless the user sets it.
+        self.openai_compatible = OpenAICompatibleProvider()
         self.pollinations = PollinationsProvider()
         self._last_tokens_per_second: float = 0.0
 
@@ -25,25 +28,44 @@ class AIRuntimeRouter:
         return self._last_tokens_per_second
 
     async def get_active_provider(self) -> LLMProvider:
-        """Determines the primary active inference provider."""
-        # Check if local Ollama is fully ready with installed models
+        """Provider order: Ollama (only with a model) -> optional BYOK
+        OpenAI-compatible (only if the user configured it) -> free fallback.
+        No key is ever required."""
+        # 1. Local Ollama, fully ready with at least one installed model
         if await self.ollama.is_available():
             return self.ollama
 
-        # If Ollama has no models or is offline, check fallback
+        # 2. Optional user-configured BYOK endpoint
+        byok = getattr(self, "openai_compatible", None)
+        if byok is not None and getattr(byok, "configured", False):
+            if await byok.is_available():
+                logger.info("Using user-configured OpenAI-compatible BYOK provider.")
+                return byok
+            logger.warning("Configured BYOK provider is unreachable; trying free fallback.")
+
+        # 3. Free zero-key fallback
         if settings.enable_cloud_fallback and await self.pollinations.is_available():
             logger.info("Local Ollama has no models or is offline. Using emergency fallback (Pollinations AI).")
             return self.pollinations
 
+        # Nothing reachable: a configured BYOK errors honestly; otherwise
+        # Ollama surfaces the needs-model guidance in stream_chat.
+        if byok is not None and getattr(byok, "configured", False):
+            return byok
         return self.ollama
 
     async def get_system_status(self) -> Dict[str, Any]:
         """Returns health telemetry for AI runtime providers."""
         ollama_health = await self.ollama.probe_health()
+        byok = getattr(self, "openai_compatible", None)
+        byok_configured = bool(byok is not None and getattr(byok, "configured", False))
+        byok_ok = bool(byok_configured and await byok.is_available())
         pollinations_ok = await self.pollinations.is_available()
 
         if ollama_health["status"] == "ready":
             active_provider = "ollama"
+        elif byok_ok:
+            active_provider = "openai_compatible"
         elif pollinations_ok:
             active_provider = "pollinations_fallback"
         else:
@@ -53,6 +75,11 @@ class AIRuntimeRouter:
             "active_provider": active_provider,
             "tokens_per_second": self._last_tokens_per_second,
             "ollama": ollama_health,
+            "openai_compatible": {
+                **(byok.get_status() if byok is not None and hasattr(byok, "get_status") else {}),
+                "configured": byok_configured,
+                "available": byok_ok,
+            },
             "pollinations_fallback": {
                 "available": pollinations_ok,
                 "enabled": settings.enable_cloud_fallback,
@@ -72,7 +99,7 @@ class AIRuntimeRouter:
         provider = await self.get_active_provider()
         ollama_health = (
             await self.ollama.probe_health()
-            if hasattr(self.ollama, "probe_health")
+            if provider.name == "ollama" and hasattr(self.ollama, "probe_health")
             else {"status": "ready", "models": []}
         )
 
@@ -81,10 +108,13 @@ class AIRuntimeRouter:
         if needs_model and not settings.enable_cloud_fallback:
             yield LLMChunk(
                 delta=(
-                    "⚠️ **No local AI model installed.**\n\n"
-                    "Ollama is running, but you have not downloaded a model yet.\n"
-                    "Please click the **Install Model** button in the top banner or run:\n"
-                    "```powershell\nollama run qwen2.5:1.5b\n```\n"
+                    "⚠️ **لا يوجد موديل ذكاء محلي مثبت.**\n\n"
+                    "Ollama يعمل لكن بلا موديلات. نزّل موديلاً صغيراً مجانياً (مرة واحدة، ~1GB) "
+                    "من زر **Install Model** أو بالأمر:\n"
+                    "```\nollama run qwen2.5:1.5b\n```\n"
+                    "أو فعّل المزود المجاني الاحتياطي، أو أضف مزود BYOK اختيارياً من الإعدادات.\n\n"
+                    "**No local AI model installed.** Ollama is running with zero models; "
+                    "install qwen2.5:1.5b once, enable the free fallback, or add an optional BYOK provider."
                 ),
                 provider="system",
                 model="none",
@@ -125,6 +155,7 @@ class AIRuntimeRouter:
 
         start_time = time.perf_counter()
         token_count = 0
+        yielded_any_token = False
 
         try:
             async for chunk in provider.generate_stream(
@@ -135,6 +166,7 @@ class AIRuntimeRouter:
             ):
                 if chunk.delta:
                     token_count += 1
+                    yielded_any_token = True
                 yield chunk
 
             elapsed = time.perf_counter() - start_time
@@ -147,9 +179,13 @@ class AIRuntimeRouter:
                 provider.name,
                 exc,
             )
-            if provider.name == "ollama" and settings.enable_cloud_fallback:
+            if (
+                provider.name in ("ollama", "openai_compatible")
+                and settings.enable_cloud_fallback
+                and not yielded_any_token
+            ):
                 yield LLMChunk(
-                    delta="*[Local model unavailable; connecting to emergency fallback...]*\n\n",
+                    delta="*[المزود الأساسي غير متاح؛ أتصل بالمزود المجاني الاحتياطي...]*\n\n",
                     provider="pollinations",
                     model="openai",
                 )

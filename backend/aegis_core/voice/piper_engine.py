@@ -4,6 +4,7 @@ Provides 100% offline, low-latency (<150ms) neural speech synthesis
 without cloud lock-in or external API dependencies.
 """
 
+import importlib.util
 import io
 import wave
 from pathlib import Path
@@ -164,8 +165,13 @@ class PiperNeuralEngine:
         installed_models = [
             v["model_key"] for v in PIPER_VOICE_CATALOG if self.is_model_installed(v["model_key"])
         ]
+        package_available = importlib.util.find_spec("piper") is not None
         return {
+            # "available" kept for backwards compatibility (catalog/engine);
+            # "ready" is the honest signal: package + a downloaded voice.
             "available": True,
+            "package_available": package_available,
+            "ready": bool(package_available and installed_models),
             "installed_models": installed_models,
             "catalog": PIPER_VOICE_CATALOG,
             "default_model": DEFAULT_PIPER_ARABIC_VOICE,

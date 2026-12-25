@@ -191,8 +191,24 @@ class AgentPlanner:
                 event.update(extra)
             return event
 
-        # 1. Persist user prompt in conversation memory
-        self.memory.add_message(session_id=session_id, role="user", content=user_prompt)
+        # Incognito (v2.3.0): while on, nothing from this conversation is
+        # persisted -- no chat history, no tool log, no visual memory.
+        try:
+            _prefs = self.memory.get_all_preferences()
+        except Exception:
+            _prefs = {}
+        incognito = bool(_prefs.get("incognito_mode"))
+
+        def _persist_message(role: str, content: str) -> None:
+            if not incognito:
+                self.memory.add_message(session_id=session_id, role=role, content=content)
+
+        def _persist_tool(**kwargs: Any) -> None:
+            if not incognito:
+                self.memory.log_tool_execution(session_id=session_id, **kwargs)
+
+        # 1. Persist user prompt in conversation memory (unless incognito)
+        _persist_message("user", user_prompt)
         yield status_event("thinking")
         language = detect_language(user_prompt)
 
@@ -204,7 +220,7 @@ class AgentPlanner:
             first_token_ms = _latency_ms()
             yield {"type": "token", "delta": content,
                    "provider": "local_direct", "model": "instant_executor"}
-            self.memory.add_message(session_id=session_id, role="assistant", content=content)
+            _persist_message("assistant", content)
             yield _stream_end(content, extra)
             yield status_event("idle")
 
@@ -228,6 +244,178 @@ class AgentPlanner:
                 yield event
             return
 
+
+        # 1.45 AYO-gap features (v2.3.0): incognito, personas, setups,
+        # visual memory, region capture -- all local and deterministic.
+        from aegis_core.automation.ayo_features import (
+            PERSONAS,
+            get_visual_memory_store,
+            parse_feature_command,
+        )
+
+        _feature_routine_cmd = None
+        feature_cmd = parse_feature_command(user_prompt)
+        if feature_cmd:
+            action = feature_cmd["action"]
+            ar = language == "ar"
+            if action in ("incognito_on", "incognito_off"):
+                enabled = action == "incognito_on"
+                self.memory.update_preferences({"incognito_mode": enabled})
+                # The toggle reply itself follows the new state: turning
+                # incognito on must not leave a saved trace of doing so.
+                incognito = enabled
+                content = (
+                    "تم، فعّلت وضع التخفي: ما رح أحفظ المحادثة ولا سجل الأدوات ولا ذاكرة بصرية لحد ما توقفه."
+                    if enabled and ar else
+                    "Incognito on: this conversation, tool log and visual memory will not be saved until you turn it off."
+                    if enabled else
+                    "تم، أوقفت وضع التخفي ورجعت أحفظ المحادثة كالمعتاد."
+                    if ar else "Incognito off: saving conversations again as usual."
+                )
+                async for event in _finish(content, {"incognito_mode": enabled}):
+                    yield event
+                return
+            if action == "persona_list":
+                listing = "\n".join(
+                    f"• {v['label_ar']} ({k})" if ar else f"• {v['label_en']} ({k})"
+                    for k, v in PERSONAS.items()
+                )
+                content = (f"الشخصيات المتاحة:\n{listing}\nغيّرها بقولك: الشخصية إلى مبرمج"
+                           if ar else f"Available personas:\n{listing}")
+                async for event in _finish(content, {"personas": sorted(PERSONAS)}):
+                    yield event
+                return
+            if action in ("persona_set", "persona_unknown"):
+                if action == "persona_unknown":
+                    content = (f"ما عندي شخصية باسم «{feature_cmd['name']}». قلي «اعرض الشخصيات»."
+                               if ar else f"No persona named '{feature_cmd['name']}'.")
+                    async for event in _finish(content):
+                        yield event
+                    return
+                persona = feature_cmd["persona"]
+                self.memory.update_preferences({"persona": persona})
+                label = PERSONAS[persona]["label_ar" if ar else "label_en"]
+                content = (f"تم، صارت شخصيتي: {label}." if ar
+                           else f"Done, persona is now: {label}.")
+                async for event in _finish(content, {"persona": persona}):
+                    yield event
+                return
+            if action == "setup_list":
+                from aegis_core.automation.routines import get_routine_store
+
+                setups = [r for r in get_routine_store().list()
+                          if r["name"].startswith("setup:")]
+                if setups:
+                    listing = "\n".join(
+                        f"• {r['name'][6:]} ({r['step_count']} خطوات): "
+                        + " ثم ".join(step["command"] for step in r["steps"])
+                        for r in setups
+                    )
+                    content = f"مساحات العمل المحفوظة:\n{listing}" if ar else f"Saved setups:\n{listing}"
+                else:
+                    content = ("ما في setups محفوظة بعد. احفظ واحد مثل: احفظ setup شغل: افتح كروم ثم افتح موقع يوتيوب"
+                               if ar else "No setups saved yet.")
+                async for event in _finish(content, {"setups": setups}):
+                    yield event
+                return
+            if action == "setup_delete":
+                from aegis_core.automation.routines import get_routine_store
+
+                deleted = get_routine_store().delete(f"setup:{feature_cmd['name']}")
+                content = (f"تم حذف setup «{feature_cmd['name']}»." if deleted
+                           else f"ما لقيت setup باسم «{feature_cmd['name']}».") if ar else (
+                    f"Deleted setup '{feature_cmd['name']}'." if deleted
+                    else f"No setup named '{feature_cmd['name']}'.")
+                async for event in _finish(content, {"deleted": deleted}):
+                    yield event
+                return
+            if action == "setup_save":
+                from aegis_core.automation.routines import split_chain
+
+                body = feature_cmd["commands_text"]
+                _feature_routine_cmd = {
+                    "action": "save",
+                    "name": f"setup:{feature_cmd['name']}",
+                    "commands": split_chain(body) or [body],
+                }
+            elif action == "setup_run":
+                _feature_routine_cmd = {
+                    "action": "run", "name": f"setup:{feature_cmd['name']}",
+                }
+            elif action == "visual_clear":
+                removed = get_visual_memory_store().clear()
+                content = (f"تم، مسحت الذاكرة البصرية ({removed} لقطة محفوظة)." if ar
+                           else f"Visual memory cleared ({removed} entries).")
+                async for event in _finish(content, {"visual_memory_cleared": removed}):
+                    yield event
+                return
+            elif action == "visual_remember":
+                if incognito:
+                    content = ("وضع التخفي شغال، فما رح أحفظ شي عن شاشتك." if ar
+                               else "Incognito is on, so I will not save anything about your screen.")
+                    async for event in _finish(content):
+                        yield event
+                    return
+                from aegis_core.automation.screen_describe import describe_screen
+
+                described = await describe_screen()
+                if not described.get("success"):
+                    content = described.get("error") or (
+                        "ما قدرت أقرأ الشاشة حتى أحفظها." if ar
+                        else "I could not read the screen to remember it.")
+                    async for event in _finish(content):
+                        yield event
+                    return
+                entry = get_visual_memory_store().remember(
+                    described.get("active_window", ""),
+                    described.get("summary", ""),
+                    described.get("lines", []),
+                )
+                self.memory.update_preferences({"visual_memory_enabled": True})
+                content = (f"تم، حفظت بذاكرتي البصرية: {described.get('summary') or described.get('active_window')}"
+                           if ar else f"Saved to visual memory: {described.get('summary')}")
+                async for event in _finish(content, {"visual_memory_entry": entry}):
+                    yield event
+                return
+            elif action == "visual_recall":
+                if incognito:
+                    content = ("وضع التخفي شغال، فما بقرأ الذاكرة البصرية هلأ." if ar
+                               else "Incognito is on, so I will not read visual memory now.")
+                    async for event in _finish(content):
+                        yield event
+                    return
+                entries = get_visual_memory_store().recall(feature_cmd.get("query", ""))
+                if entries:
+                    listing = "\n".join(
+                        f"• [{e['created_at']}] {e['summary'] or e['title']}" for e in entries
+                    )
+                    content = f"من ذاكرتي البصرية:\n{listing}" if ar else f"From visual memory:\n{listing}"
+                else:
+                    content = ("ما عندي شي محفوظ بالذاكرة البصرية بعد. قلي «تذكّر شاشتي» وأنا بحفظ ملخصها."
+                               if ar else "Nothing in visual memory yet. Say 'remember my screen'.")
+                async for event in _finish(content, {"visual_memory": entries}):
+                    yield event
+                return
+            elif action in ("region_capture", "region_describe"):
+                region = feature_cmd["region"]
+                if action == "region_capture":
+                    from aegis_core.automation.screen_capture import screen_capture
+
+                    cap = screen_capture.capture(region=region)
+                    content = cap.get("message_ar" if ar else "message_en") or cap.get("message", "")
+                    async for event in _finish(content, {"region_capture": {
+                        k: cap.get(k) for k in ("success", "path", "width", "height", "region")
+                    }}):
+                        yield event
+                    return
+                from aegis_core.automation.screen_describe import describe_screen
+
+                described = await describe_screen(target=region)
+                content = described.get("description") or described.get("error", "")
+                async for event in _finish(content, {"region": region}):
+                    yield event
+                return
+
         # 1.5 Teachable routines + multi-step chains + local-model pull
         # (v2.1.0). These intercept before single-intent routing so
         # «شغّل روتين X» is never read as "launch app X" and
@@ -241,7 +429,7 @@ class AgentPlanner:
             summarize_results,
         )
 
-        routine_cmd = parse_routine_command(user_prompt)
+        routine_cmd = _feature_routine_cmd or parse_routine_command(user_prompt)
         chain_steps = None if routine_cmd else parse_chain(user_prompt)
         steps_to_run = None
         steps_title_ar = steps_title_en = ""
@@ -252,16 +440,19 @@ class AgentPlanner:
                 async for event in _finish(str(exc)):
                     yield event
                 return
-            yield plan_event(saved["steps"], f"روتين «{saved['name']}»",
-                             f"Routine '{saved['name']}'")
+            _is_setup = saved["name"].startswith("setup:")
+            _display = saved["name"][6:] if _is_setup else saved["name"]
+            yield plan_event(saved["steps"],
+                             f"setup «{_display}»" if _is_setup else f"روتين «{_display}»",
+                             f"Setup '{_display}'" if _is_setup else f"Routine '{_display}'")
             steps_list = "\n".join(
                 f"{i + 1}. {step['command']}" for i, step in enumerate(saved["steps"])
             )
             content = (
-                f"تم، حفظت روتين «{saved['name']}» ({len(saved['steps'])} خطوات):\n{steps_list}\n"
-                f"شغّله بأي وقت بقولك: شغّل روتين {saved['name']}"
+                f"تم، حفظت {'setup' if _is_setup else 'روتين'} «{_display}» ({len(saved['steps'])} خطوات):\n{steps_list}\n"
+                f"شغّله بأي وقت بقولك: {'شغّل setup' if _is_setup else 'شغّل روتين'} {_display}"
                 if language == "ar" else
-                f"Saved routine '{saved['name']}' ({len(saved['steps'])} steps):\n{steps_list}"
+                f"Saved {'setup' if _is_setup else 'routine'} '{_display}' ({len(saved['steps'])} steps):\n{steps_list}"
             )
             async for event in _finish(content, {"routine": saved}):
                 yield event
@@ -309,8 +500,10 @@ class AgentPlanner:
                     yield event
                 return
             steps_to_run = routine["steps"]
-            steps_title_ar = f"تشغيل روتين «{routine['name']}»:"
-            steps_title_en = f"Running routine '{routine['name']}':"
+            _is_setup = routine["name"].startswith("setup:")
+            _display = routine["name"][6:] if _is_setup else routine["name"]
+            steps_title_ar = f"تشغيل {'setup' if _is_setup else 'روتين'} «{_display}»:"
+            steps_title_en = f"Running {'setup' if _is_setup else 'routine'} '{_display}':"
         elif chain_steps:
             steps_to_run = chain_steps
             steps_title_ar = "تنفيذ الخطوات:"
@@ -335,8 +528,8 @@ class AgentPlanner:
                 return
             results = done_event.get("results", [])
             for entry in results:
-                self.memory.log_tool_execution(
-                    session_id=session_id, tool_name=entry["tool_name"],
+                _persist_tool(
+                    tool_name=entry["tool_name"],
                     arguments={}, result=entry["result"],
                     status="success" if entry["success"] else "error",
                     execution_time_ms=entry["result"].get("execution_time_ms", 0.0),
@@ -433,9 +626,8 @@ class AgentPlanner:
                 yield status_event("idle")
                 return
 
-            # Log tool execution to memory
-            self.memory.log_tool_execution(
-                session_id=session_id,
+            # Log tool execution to memory (unless incognito)
+            _persist_tool(
                 tool_name=tool_name,
                 arguments=tool_args,
                 result=tool_res.to_dict(),
@@ -466,19 +658,18 @@ class AgentPlanner:
                 "provider": "local_direct",
                 "model": "instant_executor",
             }
-            self.memory.add_message(
-                session_id=session_id,
-                role="assistant",
-                content=final_content,
-            )
+            _persist_message("assistant", final_content)
             yield _stream_end(final_content)
             yield status_event("idle")
             return
 
         # 3. Build conversational history with concise system prompt
-        history_msgs = self.memory.get_messages(session_id=session_id, limit=12)
+        history_msgs = [] if incognito else self.memory.get_messages(session_id=session_id, limit=12)
+        from aegis_core.automation.ayo_features import persona_prompt
+
+        system_prompt = SYSTEM_PROMPT + "\nPersona: " + persona_prompt(_prefs.get("persona", "assistant"))
         messages: List[LLMMessage] = [
-            LLMMessage(role="system", content=SYSTEM_PROMPT)
+            LLMMessage(role="system", content=system_prompt)
         ]
         for m in history_msgs:
             messages.append(LLMMessage(role=m["role"], content=m["content"]))
@@ -577,12 +768,8 @@ class AgentPlanner:
                 "model": "rule_synthesizer",
             }
 
-        # 5. Persist assistant response
-        self.memory.add_message(
-            session_id=session_id,
-            role="assistant",
-            content=final_content,
-        )
+        # 5. Persist assistant response (unless incognito)
+        _persist_message("assistant", final_content)
 
         yield _stream_end(final_content)
         yield status_event("idle")

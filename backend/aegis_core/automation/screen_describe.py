@@ -51,11 +51,27 @@ def _is_meaningful_line(text: str) -> bool:
     letters = [w for w in words if any(ch.isalpha() for ch in w)]
     if not letters:
         return False
-    # A real line has either 2+ words or one substantial word.
-    if len(letters) == 1 and len(letters[0]) < 5:
+    # Log/JSON shards from Aegis's own window ('"level" "IW',
+    # '{"level" \u2022 "I', 'Epi 7 -b3d599af2e') passed the old filter in
+    # the v2.2.1 Windows user test and were read back as "clearest
+    # content". Code syntax, quoted keys and id-like letter+digit
+    # tokens are never screen prose.
+    if any(ch in text for ch in '{}[]<>\\'):
+        return False
+    if text.count('"') >= 1 and len(letters) <= 3:
+        return False
+    if any(any(ch.isdigit() for ch in w) and any(ch.isalpha() for ch in w)
+           and len(w) >= 5 for w in words):
+        return False
+    # A real line has either 2+ substantial words or one substantial word.
+    substantial = [w for w in letters if len(w) >= 3 and w.isalpha()]
+    if len(letters) == 1:
+        if len(letters[0]) < 5 or not letters[0].isalpha():
+            return False
+    elif len(substantial) < 2:
         return False
     alpha_chars = sum(ch.isalpha() for ch in text)
-    if alpha_chars < max(4, len(text) * 0.45):
+    if alpha_chars < max(4, len(text) * 0.5):
         return False
     # Mostly single-letter fragments = garbled OCR, not content.
     if sum(1 for w in letters if len(w) <= 2) > len(letters) / 2:
@@ -74,9 +90,14 @@ def clean_ocr_lines(lines: List[str]) -> List[str]:
         if len(text) > MAX_LINE_CHARS:
             text = text[:MAX_LINE_CHARS].rstrip() + "…"
         key = re.sub(r"\s+", "", text.lower())
-        if key in seen:
+        word_key = frozenset(
+            w.lower() for w in _WORD_RE.findall(text) if len(w) >= 3
+        )
+        if key in seen or (word_key and word_key in seen):
             continue
         seen.add(key)
+        if word_key:
+            seen.add(word_key)
         cleaned.append(text)
         if len(cleaned) >= MAX_OCR_LINES:
             break
@@ -122,7 +143,7 @@ async def describe_screen(query: str = "", target: str = "full") -> Dict[str, An
     (active_window, ocr_text, lines, screenshot_path, latency_ms).
     """
     start = time.perf_counter()
-    cap = screen_capture.capture(target=target)
+    cap = screen_capture.capture(target=target, region=target if target in ("top", "bottom", "left", "right", "center") else None)
     if not cap.get("success") or not cap.get("path"):
         # Honest failure: no description is fabricated from a failed grab.
         return {
@@ -165,7 +186,7 @@ async def describe_screen(query: str = "", target: str = "full") -> Dict[str, An
     if not lines:
         if ocr_error:
             parts.append(f"أخدت لقطة الشاشة بس {ocr_error}")
-        else:
+        elif "غير مقروء" not in summary:
             parts.append("أخدت لقطة الشاشة، بس ما في نص مقروء ظاهر عليها (ممكن صورة أو فيديو).")
     if language_warning:
         parts.append("تنبيه: " + language_warning)

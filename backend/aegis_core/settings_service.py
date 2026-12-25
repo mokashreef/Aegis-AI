@@ -32,6 +32,9 @@ SETTING_SPECS: Dict[str, Tuple[str, Any]] = {
     "wake_word_threshold": ("threshold", None),
     "whisper_model_size": ("choice", ["tiny", "base", "small"]),
     "quick_actions": ("quick_actions", None),
+    "incognito_mode": ("bool", None),
+    "persona": ("choice", ["assistant", "teacher", "developer", "writer", "analyst"]),
+    "visual_memory_enabled": ("bool", None),
 }
 
 _RATE_RE = re.compile(r"^[+-]\d{1,3}%$")

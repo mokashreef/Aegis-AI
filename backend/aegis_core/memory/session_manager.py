@@ -291,6 +291,9 @@ DEFAULT_USER_PREFERENCES: Dict[str, Any] = {
     "wake_word_model": "hey_jarvis",
     "wake_word_threshold": 0.55,
     "whisper_model_size": "base",
+    "incognito_mode": False,
+    "persona": "assistant",
+    "visual_memory_enabled": False,
     "quick_actions": [
         {
             "id": "yt",

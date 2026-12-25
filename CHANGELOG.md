@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-25
+
+Windows user-test defects (published v2.2.1 installer, run 51670300745)
+plus the free/local AYO-gap features:
+
+- **Fixed**: logging an Arabic note on Windows raised a cp1252
+  `UnicodeEncodeError` traceback; console streams are now forced to
+  UTF-8 with a safe fallback.
+- **Fixed**: OCR log shards (`"level" "IW`, id-like tokens) were read
+  back as the "clearest content" on screen; code/JSON/id-like lines
+  are now rejected and an unreadable screen is reported honestly.
+- **Incognito mode**: «فعّل وضع التخفي» — while on, no chat history,
+  tool log or visual memory is persisted.
+- **Personas**: assistant/teacher/developer/writer/analyst instruction
+  layers («الشخصية إلى مبرمج»), persisted as a setting.
+- **Setups**: named workspace presets on the validated routine engine
+  («احفظ setup شغل: افتح كروم ثم …», «شغّل setup شغل»).
+- **Visual memory**: opt-in cleaned screen summaries («تذكّر شاشتي»,
+  «شو بتتذكر عن شاشتي؟»), never raw screenshots, blocked in incognito.
+- **Region capture**: «صور أعلى الشاشة» / «اقرأ أسفل الشاشة» crop to
+  top/bottom/left/right/center before capture/OCR.
+- **MCP server**: `python -m aegis_core.mcp_server` exposes read-only
+  local tools over stdio to MCP clients; no network listener.
+
 ### [2.0.0] - Unreleased (pending real-Windows acceptance)
 
 A large step toward (and beyond) AYO-class desktop assistants, keeping the

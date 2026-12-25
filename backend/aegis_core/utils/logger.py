@@ -26,7 +26,16 @@ def setup_logger(
         datefmt="%Y-%m-%d %H:%M:%S",
     )
 
-    # Console Stream Handler
+    # Console Stream Handler. On Windows the console/file encoding is
+    # often cp1252, which raised UnicodeEncodeError (a full traceback in
+    # the log) the first time an Arabic note was logged in the v2.3.0
+    # Windows user test. Force UTF-8 with a safe fallback so logging a
+    # user's Arabic text can never crash the handler.
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except Exception:
+            pass
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(logging.DEBUG if debug else logging.INFO)
     console_handler.setFormatter(log_format)

@@ -233,6 +233,9 @@ export interface UserSettings {
   stt_model?: string;
   whisper_model_size?: string;
   favorite_sites?: Record<string, string>;
+  incognito_mode?: boolean;
+  persona?: "assistant" | "teacher" | "developer" | "writer" | "analyst";
+  visual_memory_enabled?: boolean;
   quick_actions: QuickActionItem[];
 }
 

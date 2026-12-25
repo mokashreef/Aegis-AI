@@ -42,6 +42,28 @@ def _ensure_interactive_desktop() -> bool:
         return False
 
 
+# Region crops as fractions of the full frame (v2.3.0): «صور أعلى الشاشة».
+REGION_FRACTIONS = {
+    "top": (0.0, 0.0, 1.0, 0.5),
+    "bottom": (0.0, 0.5, 1.0, 1.0),
+    "left": (0.0, 0.0, 0.5, 1.0),
+    "right": (0.5, 0.0, 1.0, 1.0),
+    "center": (0.25, 0.25, 0.75, 0.75),
+}
+
+
+def crop_region(img, region: Optional[str]):
+    """Crop a PIL image to a named region; full frame when unknown."""
+    fractions = REGION_FRACTIONS.get(str(region or "").lower())
+    if not fractions:
+        return img
+    x0, y0, x1, y1 = fractions
+    box = (int(img.width * x0), int(img.height * y0),
+           max(int(img.width * x0) + 1, int(img.width * x1)),
+           max(int(img.height * y0) + 1, int(img.height * y1)))
+    return img.crop(box)
+
+
 def make_thumbnail_base64(image_bytes: bytes, max_width: int = 480) -> Optional[str]:
     """Small JPEG data-URI thumbnail for the UI (never the full frame)."""
     try:
@@ -70,6 +92,7 @@ class ScreenCaptureEngine:
         save_filename: Optional[str] = None,
         all_screens: bool = True,
         image_format: str = "PNG",
+        region: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Captures full desktop or active window in-process.
@@ -87,7 +110,7 @@ class ScreenCaptureEngine:
             _ensure_interactive_desktop()
             from PIL import ImageGrab
 
-            img = ImageGrab.grab(all_screens=all_screens)
+            img = crop_region(ImageGrab.grab(all_screens=all_screens), region)
             buf = io.BytesIO()
 
             if ext == "jpg":
@@ -121,9 +144,10 @@ class ScreenCaptureEngine:
                 "thumbnail_base64": make_thumbnail_base64(raw_bytes),
                 # User-facing text is natural Arabic; latency/resolution
                 # stay in the metadata fields above, never in the reply.
-                "message": "تم، صوّرت الشاشة.",
-                "message_ar": "تم، صوّرت الشاشة.",
-                "message_en": "Done, I captured the screen.",
+                "region": region or "full",
+                "message": "تم، صوّرت الشاشة." if not region else "تم، صوّرت المنطقة المطلوبة من الشاشة.",
+                "message_ar": "تم، صوّرت الشاشة." if not region else "تم، صوّرت المنطقة المطلوبة من الشاشة.",
+                "message_en": "Done, I captured the screen." if not region else "Done, I captured that region of the screen.",
             }
         except Exception as exc:
             logger.debug("In-process screen capture failed, falling back to PowerShell: %s", exc)
@@ -160,6 +184,11 @@ try {{
                     creationflags=no_win,
                 )
                 if "OK" in proc.stdout and out_path.exists():
+                    if region:
+                        from PIL import Image
+
+                        cropped = crop_region(Image.open(out_path), region)
+                        cropped.save(out_path, format="PNG")
                     data = out_path.read_bytes()
                     b64 = base64.b64encode(data).decode("utf-8")
                     elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)

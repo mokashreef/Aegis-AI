@@ -61,6 +61,9 @@ const DEFAULT_FALLBACK_SETTINGS: UserSettings = {
   start_with_windows: false,
   stt_model: "base",
   quick_actions: [],
+  incognito_mode: false,
+  persona: "assistant",
+  visual_memory_enabled: false,
 };
 
 interface SettingsModalProps {
@@ -956,6 +959,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
 
+              {/* Incognito + persona + visual memory (v2.3.0) */}
+              <div className={`p-4 rounded-xl border flex items-center justify-between ${isLight ? "bg-slate-50 border-slate-200" : "bg-slate-900/60 border-slate-800"}`}>
+                <div>
+                  <h3 className="text-xs font-bold text-slate-200"><span>{lang === "ar" ? "وضع التخفي" : "Incognito mode"}</span></h3>
+                  <p className="text-xs text-slate-400 mt-0.5">{lang === "ar" ? "لا تُحفظ المحادثة ولا سجل الأدوات ولا الذاكرة البصرية أثناء تشغيله" : "Chat history, tool log and visual memory are not saved while on"}</p>
+                </div>
+                <input type="checkbox" checked={!!localSettings.incognito_mode}
+                  onChange={(e) => handleSaveField("incognito_mode", e.target.checked)}
+                  className="w-4 h-4 rounded text-sky-500 cursor-pointer" />
+              </div>
+              <div className={`p-4 rounded-xl border flex items-center justify-between ${isLight ? "bg-slate-50 border-slate-200" : "bg-slate-900/60 border-slate-800"}`}>
+                <div>
+                  <h3 className="text-xs font-bold text-slate-200"><span>{lang === "ar" ? "الشخصية" : "Persona"}</span></h3>
+                  <p className="text-xs text-slate-400 mt-0.5">{lang === "ar" ? "أسلوب الرد: مساعد، معلّم، مبرمج، كاتب أو محلّل" : "Reply style: assistant, teacher, developer, writer or analyst"}</p>
+                </div>
+                <select value={localSettings.persona || "assistant"}
+                  onChange={(e) => handleSaveField("persona", e.target.value as UserSettings["persona"])}
+                  className="text-xs rounded-lg border border-slate-700 bg-slate-800 text-slate-200 p-2 cursor-pointer">
+                  <option value="assistant">{lang === "ar" ? "مساعد عام" : "Assistant"}</option>
+                  <option value="teacher">{lang === "ar" ? "معلّم" : "Teacher"}</option>
+                  <option value="developer">{lang === "ar" ? "مبرمج" : "Developer"}</option>
+                  <option value="writer">{lang === "ar" ? "كاتب" : "Writer"}</option>
+                  <option value="analyst">{lang === "ar" ? "محلّل" : "Analyst"}</option>
+                </select>
+              </div>
+              <div className={`p-4 rounded-xl border flex items-center justify-between ${isLight ? "bg-slate-50 border-slate-200" : "bg-slate-900/60 border-slate-800"}`}>
+                <div>
+                  <h3 className="text-xs font-bold text-slate-200"><span>{lang === "ar" ? "الذاكرة البصرية" : "Visual memory"}</span></h3>
+                  <p className="text-xs text-slate-400 mt-0.5">{lang === "ar" ? "حفظ ملخصات نصية نظيفة للشاشة عند قولك «تذكّر شاشتي» — بدون صور خام" : "Save cleaned text summaries when you say 'remember my screen' — never raw screenshots"}</p>
+                </div>
+                <input type="checkbox" checked={!!localSettings.visual_memory_enabled}
+                  onChange={(e) => handleSaveField("visual_memory_enabled", e.target.checked)}
+                  className="w-4 h-4 rounded text-sky-500 cursor-pointer" />
+              </div>
+
               {/* Speech Speed Slider */}
               <div
                 className={`p-4 rounded-xl border ${
@@ -1357,7 +1395,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           }`}
         >
           <span className="text-[11px] text-slate-400 font-mono">
-            Aegis AI v2.2.1
+            Aegis AI v2.3.0
           </span>
           <button
             onClick={onClose}

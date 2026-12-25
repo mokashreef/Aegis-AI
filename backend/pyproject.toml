@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aegis-core"
-version = "2.2.1"
+version = "2.3.0"
 description = "Autonomous, local-first desktop AI companion core for Windows, macOS and Linux."
 readme = "../README.md"
 authors = [

@@ -364,3 +364,18 @@ Aegis AI is open-source software licensed under the **[Apache License, Version 2
     <a href="https://mokashreef.github.io/Aegis-AI/">صفحة الهبوط الرسمية</a>
   </sub>
 </div>
+
+
+## MCP server (local, read-only)
+
+Aegis can be used from MCP clients (editors/agents) without any paid
+service or network listener. Point the client at:
+
+```json
+{"command": "python", "args": ["-m", "aegis_core.mcp_server"]}
+```
+
+with `PYTHONPATH` set to the `backend/` folder. Exposed tools are
+read-only (`aegis_version`, `aegis_personas`,
+`aegis_visual_memory_search`, `aegis_setups`); incognito mode blocks
+visual-memory reads.

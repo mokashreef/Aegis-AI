@@ -70,8 +70,16 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
     raise ValueError(f"Unknown tool: {name}")
 
 
-def handle_request(request: Dict[str, Any]) -> Dict[str, Any]:
+def handle_request(request: Any) -> Dict[str, Any]:
     """One JSON-RPC request -> one response (notifications return {})."""
+    if not isinstance(request, dict):
+        # A JSON array/string/number line is not a request object.
+        # Answer with Invalid Request instead of raising AttributeError
+        # out of the stdio loop and killing the whole server.
+        return {
+            "jsonrpc": "2.0", "id": None,
+            "error": {"code": -32600, "message": "Invalid Request: expected a JSON-RPC object"},
+        }
     method = request.get("method", "")
     request_id = request.get("id")
     if request_id is None:  # notification, e.g. notifications/initialized
@@ -89,7 +97,18 @@ def handle_request(request: Dict[str, Any]) -> Dict[str, Any]:
             result = {"tools": TOOLS}
         elif method == "tools/call":
             params = request.get("params") or {}
-            payload = _call_tool(params.get("name", ""), params.get("arguments") or {})
+            if not isinstance(params, dict):
+                return {
+                    "jsonrpc": "2.0", "id": request_id,
+                    "error": {"code": -32602, "message": "Invalid params: 'params' must be an object"},
+                }
+            arguments = params.get("arguments") or {}
+            if not isinstance(arguments, dict):
+                return {
+                    "jsonrpc": "2.0", "id": request_id,
+                    "error": {"code": -32602, "message": "Invalid params: 'arguments' must be an object"},
+                }
+            payload = _call_tool(params.get("name", ""), arguments)
             result = {
                 "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
                 "isError": False,

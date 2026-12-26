@@ -199,7 +199,12 @@ class SessionManager:
 
     def set_preference(self, key: str, value: Any, sync_file: bool = True) -> None:
         """Stores a persistent user preference in SQLite and optionally mirrors to storage/settings.json."""
-        val_str = json.dumps(value) if not isinstance(value, str) else value
+        # Always JSON-encode, strings included: get_preference()
+        # JSON-decodes on read, so storing a raw string like "123"
+        # or "true" would read back as int/bool instead of str.
+        # (Reads still fall back to the raw value for legacy rows
+        # written before this encoding was applied to strings.)
+        val_str = json.dumps(value)
         with self.engine.get_connection() as conn:
             conn.execute(
                 """

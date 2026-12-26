@@ -115,7 +115,7 @@ jobs:
       - name: Flatten bundle artifacts
         run: |
           mkdir -p release-assets
-          find dist-assets -type f -exec cp -v {} release-assets/ \;
+          find dist-assets -type f ! -name 'linuxdeploy*' -exec cp -v {} release-assets/ \;
           ls -la release-assets
       - name: Checksums
         run: |

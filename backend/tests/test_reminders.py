@@ -186,3 +186,16 @@ def test_api_reminder_endpoints():
     res_cancel = client.post("/api/reminders/cancel-latest")
     assert res_cancel.status_code == 200
     assert res_cancel.json()["success"] is True
+
+
+def test_cancel_reminder_reports_only_real_cancellations():
+    """Cancelling a missing or already-cancelled id returns False."""
+    mgr = ReminderManager()
+    item = mgr.create_timer(duration_seconds=3600, title="اختبار إلغاء")
+
+    assert mgr.cancel_reminder(item.id) is True
+    # Double-cancel: nothing active left to cancel.
+    assert mgr.cancel_reminder(item.id) is False
+    # Nonexistent id must not claim success.
+    assert mgr.cancel_reminder("rem_does_not_exist_xyz") is False
+

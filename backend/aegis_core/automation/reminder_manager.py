@@ -365,9 +365,19 @@ class ReminderManager:
         self._init_schema()
         with self.db.get_connection() as conn:
             if reminder_id:
-                conn.execute("UPDATE reminders SET status = 'cancelled' WHERE id = ?;", (reminder_id,))
-                logger.info("Cancelled reminder ID: %s", reminder_id)
-                return True
+                # Only an active reminder can be cancelled, and only
+                # report success when a row actually changed: a
+                # nonexistent (or already cancelled/completed) id
+                # must not claim success to the API/tool layer.
+                cursor = conn.execute(
+                    "UPDATE reminders SET status = 'cancelled' WHERE id = ? AND status = 'active';",
+                    (reminder_id,),
+                )
+                if cursor.rowcount > 0:
+                    logger.info("Cancelled reminder ID: %s", reminder_id)
+                    return True
+                logger.info("Cancel requested for unknown/inactive reminder ID: %s", reminder_id)
+                return False
 
             # Cancel latest active timer/reminder
             row = conn.execute(

@@ -21,6 +21,7 @@ from typing import Any, Dict, Optional, Set
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from aegis_core.agent.planner import agent_planner, status_event
+from aegis_core.config import settings
 from aegis_core.utils.logger import logger
 
 ws_router = APIRouter()
@@ -39,6 +40,16 @@ async def broadcast_ws_event(event: Dict[str, Any]) -> None:
 @ws_router.websocket("/ws/chat/{session_id}")
 async def websocket_chat_endpoint(websocket: WebSocket, session_id: str):
     """Bidirectional WebSocket connection for live desktop assistant interactions."""
+    # CORS does not apply to WebSockets: without this check any website the
+    # user visits could open ws://127.0.0.1:8420/ws/... from the browser and
+    # drive the agent (including client-supplied user_confirmed). Browsers
+    # always send Origin on WebSocket handshakes, so reject foreign origins;
+    # a missing Origin means a non-browser client (Tauri shell, CLI, tests).
+    origin = websocket.headers.get("origin")
+    if origin is not None and origin not in settings.cors_origins:
+        logger.warning("Rejected WebSocket connection from foreign origin: %s", origin)
+        await websocket.close(code=4403)
+        return
     await websocket.accept()
     _active_websockets.add(websocket)
     logger.info("WebSocket client connected to session: %s", session_id)

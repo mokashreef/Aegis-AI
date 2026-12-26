@@ -48,3 +48,41 @@ def test_database_init_and_session_lifecycle():
         pref = mgr.get_preference("theme")
         assert pref == "glassmorphic_dark"
 
+
+def test_preference_string_type_roundtrip():
+    """String preferences that look like JSON keep their type on read-back."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        engine = DatabaseEngine(db_path=Path(tmpdir) / "test_aegis.db")
+        mgr = SessionManager(engine=engine)
+
+        for value in ["123", "true", "[1]", "مرحبا بالعالم", "dark"]:
+            mgr.set_preference("probe", value)
+            got = mgr.get_preference("probe")
+            assert got == value
+            assert isinstance(got, str), f"{value!r} read back as {type(got).__name__}"
+            assert mgr.get_all_preferences()["probe"] == value
+
+        # Non-string values still round-trip with their own types.
+        mgr.set_preference("count", 123)
+        assert mgr.get_preference("count") == 123
+        mgr.set_preference("flag", True)
+        assert mgr.get_preference("flag") is True
+
+
+def test_preference_legacy_raw_row_still_reads():
+    """Rows written raw (pre-JSON-encoding strings) still read as strings."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        engine = DatabaseEngine(db_path=Path(tmpdir) / "test_aegis.db")
+        mgr = SessionManager(engine=engine)
+
+        with engine.get_connection() as conn:
+            conn.execute(
+                "INSERT INTO user_preferences (key, value, updated_at) "
+                "VALUES (?, ?, CURRENT_TIMESTAMP);",
+                ("legacy_theme", "glassmorphic_dark"),
+            )
+
+        assert mgr.get_preference("legacy_theme") == "glassmorphic_dark"
+        assert mgr.get_all_preferences()["legacy_theme"] == "glassmorphic_dark"
+
+

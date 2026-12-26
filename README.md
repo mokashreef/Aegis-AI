@@ -50,23 +50,26 @@ Summoned instantly via a customizable global hotkey (default **`Alt + Space`**),
 
 ## 📥 Download & Installation
 
-Get the latest portable distribution package for Windows 64-bit (zero installation wizard required):
+Download the latest **v2.3.0** packages for Windows, macOS, and Linux from the [latest release](https://github.com/mokashreef/Aegis-AI/releases/latest):
 
 | Asset | Format | Version | Size | Download Link |
 | :--- | :---: | :---: | :---: | :---: |
-| **Aegis AI One-Click Installer** | `.exe` | `v0.2.0-alpha` | ~5.3 MB | [⬇️ **Download AegisAI-Setup-v0.2.0-alpha.exe**](https://github.com/mokashreef/Aegis-AI/releases/latest) |
-| **Aegis AI Portable Package** | `.zip` | `v0.2.0-alpha` | ~5.3 MB | [⬇️ **Download Aegis-AI-v0.2.0-alpha-Windows-x64-Portable.zip**](https://github.com/mokashreef/Aegis-AI/releases/latest) |
-| **Release Checksums (SHA-256)** | `.txt` | `v0.2.0-alpha` | ~300 B | [📄 **View SHA256SUMS.txt**](releases/SHA256SUMS.txt) |
+| **Windows x64** | `.exe` | `v2.3.0` | 120 MB | [⬇️ **Download AegisAI_2.3.0_x64-setup.exe**](https://github.com/mokashreef/Aegis-AI/releases/latest) |
+| **macOS Apple Silicon** | `.dmg` | `v2.3.0` | 84.2 MB | [⬇️ **Download AegisAI_2.3.0_aarch64.dmg**](https://github.com/mokashreef/Aegis-AI/releases/latest) |
+| **macOS Intel** | `.dmg` | `v2.3.0` | 107 MB | [⬇️ **Download AegisAI_2.3.0_x64.dmg**](https://github.com/mokashreef/Aegis-AI/releases/latest) |
+| **Linux x64 (AppImage)** | `.AppImage` | `v2.3.0` | 238 MB | [⬇️ **Download AegisAI_2.3.0_amd64.AppImage**](https://github.com/mokashreef/Aegis-AI/releases/latest) |
+| **Linux x64 (Debian/Ubuntu)** | `.deb` | `v2.3.0` | 163 MB | [⬇️ **Download AegisAI_2.3.0_amd64.deb**](https://github.com/mokashreef/Aegis-AI/releases/latest) |
+| **Release Checksums (SHA-256)** | `.txt` | `v2.3.0` | 664 B | [📄 **Download SHA256SUMS.txt**](https://github.com/mokashreef/Aegis-AI/releases/latest) |
 
 > [!TIP]
-> **One-Click Setup vs Portable**:
-> - **Installer (`.exe`)**: Double-click **`AegisAI-Setup-v0.2.0-alpha.exe`** to install in 1 click, automatically creating Desktop & Start Menu shortcuts with high-res icons and Windows App registration.
-> - **Portable (`.zip`)**: Extract to any folder and run `AegisAI.exe` directly without modifying system registry.
+> **Which package should I choose?**:
+> - **Windows (`.exe`)**: Run **`AegisAI_2.3.0_x64-setup.exe`** to install Aegis AI on Windows x64.
+> - **macOS / Linux**: Open the `.dmg` for your Mac architecture, or install the `.deb` / run the `.AppImage` on Linux x64.
 
 ### Verify Package Integrity (PowerShell)
 ```powershell
-Get-FileHash -Path ".\Aegis-AI-v0.2.0-alpha-Windows-x64-Portable.zip" -Algorithm SHA256
-# Expected SHA-256: d14e25ba82dffec588efb5c961ca8514a5aa586d5c17ec3adf0f7db9068c0522
+Get-FileHash -Path ".\AegisAI_2.3.0_x64-setup.exe" -Algorithm SHA256
+# Compare the output with the entry for AegisAI_2.3.0_x64-setup.exe in SHA256SUMS.txt from the release.
 ```
 
 ---
@@ -210,11 +213,11 @@ graph TD
 
 ## 🚀 Quickstart
 
-### Option 1: Standalone Portable Package (Recommended)
+### Option 1: Download the Installer (Recommended)
 
-1. Download **[Aegis-AI-v0.2.0-alpha-Windows-x64-Portable.zip](https://github.com/mokashreef/Aegis-AI/releases/latest)**.
-2. Extract the archive to any folder.
-3. Double-click **`AegisAI.exe`** (or `run.bat`).
+1. Download **[AegisAI_2.3.0_x64-setup.exe](https://github.com/mokashreef/Aegis-AI/releases/latest)**.
+2. Run the installer and follow the setup wizard.
+3. Launch **Aegis AI** from the Desktop or Start Menu shortcut.
 4. Press **`Alt + Space`** to summon Aegis AI!
 
 ---
@@ -271,11 +274,11 @@ Optional local voice stack: `pip install -r backend/requirements-voice.txt`.
 
 ### خيارات التشغيل والتثبيت
 - **الخيار الأول: مثبت ويندوز التلقائي (بنقرة واحدة - مستحسن للمستخدمين)**:
-  1. حمّل المثبت التلقائي: **[AegisAI-Setup-v0.2.0-alpha.exe](https://github.com/mokashreef/Aegis-AI/releases/latest)**.
+  1. حمّل المثبت التلقائي: **[AegisAI_2.3.0_x64-setup.exe](https://github.com/mokashreef/Aegis-AI/releases/latest)**.
   2. افتح الملف بنقرة واحدة؛ سيقوم بتثبيت الملفات وإنشاء اختصار سطح المكتب وقائمة ابدأ وتشغيل التطبيق فوراً.
-- **الخيار الثاني: النسخة المحمولة (Portable بدون تثبيت)**:
-  1. حمّل الملف المضغوط: **[Aegis-AI-v0.2.0-alpha-Windows-x64-Portable.zip](https://github.com/mokashreef/Aegis-AI/releases/latest)**.
-  2. فك الضغط وانقر نقراً مزدوجاً على ملف **`AegisAI.exe`**.
+- **الخيار الثاني: التثبيت من حزم الإصدار**:
+  1. حمّل المثبت: **[AegisAI_2.3.0_x64-setup.exe](https://github.com/mokashreef/Aegis-AI/releases/latest)**.
+  2. شغّل المثبت ثم افتح ملف **`AegisAI.exe`**.
 - اضغط على اختصار **`Alt + Space`** لفتح الواجهة في أي وقت!
 
 > [!TIP]

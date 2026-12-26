@@ -607,8 +607,16 @@ async def upload_document(
     upload_dir.mkdir(parents=True, exist_ok=True)
 
     if file:
-        filename = file.filename or "uploaded_document.txt"
-        target_path = upload_dir / filename
+        # The client-supplied filename is untrusted: "../../x" (or the
+        # Windows form "..\\..\\x", which POSIX Path treats as one name)
+        # would write outside upload_dir. Keep only the final component.
+        raw_filename = file.filename or "uploaded_document.txt"
+        filename = Path(raw_filename.replace("\\", "/")).name
+        if filename in ("", ".", ".."):
+            raise HTTPException(status_code=400, detail="Invalid upload filename.")
+        target_path = (upload_dir / filename).resolve()
+        if not target_path.is_relative_to(upload_dir.resolve()):
+                    raise HTTPException(status_code=400, detail="Invalid upload filename.")
         with open(target_path, "wb") as f:
             shutil.copyfileobj(file.file, f)
     elif file_path and os.path.exists(file_path):

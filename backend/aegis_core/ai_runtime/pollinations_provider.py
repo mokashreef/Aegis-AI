@@ -5,6 +5,7 @@ Provides anonymous, zero-API-key open inference when local Ollama is offline or 
 
 import json
 from typing import Any, AsyncGenerator, Dict, List, Optional
+from urllib.parse import quote
 import httpx
 from aegis_core.ai_runtime.base import LLMChunk, LLMMessage, LLMProvider, LLMResponse
 from aegis_core.config import settings
@@ -136,7 +137,10 @@ class PollinationsProvider(LLMProvider):
                     if response.status_code != 200:
                         # Fallback to direct prompt endpoint if stream isn't accepted
                         last_prompt = messages[-1].content if messages else "Hello"
-                        direct_res = await client.get(f"{self.BASE_URL}/{httpx.URL(last_prompt)}")
+                        # The prompt is a single URL path segment: quote
+                        # it fully so '/', '?', '#' or spaces in the
+                        # prompt cannot reshape the request URL.
+                        direct_res = await client.get(f"{self.BASE_URL}/{quote(last_prompt, safe='')}")
                         res_text = direct_res.text
                         if (
                             direct_res.status_code != 200

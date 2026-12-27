@@ -176,15 +176,28 @@ class ReminderManager:
     def parse_absolute_time(cls, text: str) -> Tuple[Optional[datetime], str]:
         """
         Parses Arabic/English clock times into a target datetime and title.
-        e.g. 'ذكرني الساعة 4:30 عصراً بمكالمة العمل', 'at 5:15 pm meeting'.
+        e.g. 'ذكرني الساعة 4:30 عصراً بمكالمة العمل', 'at 5:15 pm meeting',
+        or a bare 24-hour '16:30'. Out-of-range times ('الساعة 25',
+        '4:99', '13 pm') return (None, title) instead of raising.
         """
         now = datetime.now()
         target_dt = None
         clean_text = text.strip()
+        # A time-like phrase that is out of range (e.g. "الساعة 25",
+        # "4:99", "13 pm") is not a time at all: report no target
+        # instead of raising ValueError into the API layer, and do
+        # not let a later pattern reinterpret the same digits.
+        invalid_time = False
+
+        def _target(hr: int, minute: int) -> datetime:
+            target = now.replace(hour=hr, minute=minute, second=0, microsecond=0)
+            if target <= now:
+                target += timedelta(days=1)
+            return target
 
         # 1. Arabic format: الساعة HH(:MM)? (صباحاً|مساءً|عصراً|ظهراً|بالليل)?
         m_ar = re.search(
-            r"(?:الساعة|ساعة|الساعه|ساعه)\s*(\d{1,2})(?::(\d{2}))?\s*"
+            r"(?:الساعة|ساعة|الساعه|ساعه)\s*(\d{1,2})(?::(\d{2}))?(?!\d)\s*"
             r"(صباحاً|صباحا|مساءً|مساء|عصراً|عصرا|ظهراً|ظهرا|بالليل)?",
             clean_text,
             re.I,
@@ -194,37 +207,65 @@ class ReminderManager:
             minute = int(m_ar.group(2)) if m_ar.group(2) else 0
             ampm = m_ar.group(3) or ""
 
-            if ampm in ["مساءً", "مساء", "عصراً", "عصرا", "بالليل"] and hr < 12:
-                hr += 12
-            elif ampm in ["ظهراً", "ظهرا"] and hr < 12:
-                hr += 12
-            elif ampm in ["صباحاً", "صباحا"] and hr == 12:
-                hr = 0
-            elif not ampm and hr <= 11 and hr < now.hour:
-                hr += 12
+            # With a day-part marker the hour is 12-hour clock;
+            # without one it may be 24-hour ("الساعة 16:30").
+            if minute > 59 or hr > 23 or (ampm and not 1 <= hr <= 12):
+                invalid_time = True
+            else:
+                if ampm in ["مساءً", "مساء", "عصراً", "عصرا", "بالليل"] and hr < 12:
+                    hr += 12
+                elif ampm in ["ظهراً", "ظهرا"] and hr < 12:
+                    hr += 12
+                elif ampm in ["صباحاً", "صباحا"] and hr == 12:
+                    hr = 0
+                elif not ampm and hr <= 11 and hr < now.hour:
+                    hr += 12
 
-            target_dt = now.replace(hour=hr, minute=minute, second=0, microsecond=0)
-            if target_dt <= now:
-                target_dt += timedelta(days=1)
+                target_dt = _target(hr, minute)
 
             clean_text = clean_text.replace(m_ar.group(0), " ")
 
-        # 2. English format: at HH(:MM)? (am|pm)?
-        if not target_dt:
-            m_en = re.search(r"\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", clean_text, re.I)
+        # 2. English format: at HH(:MM)? (am|pm)
+        if not target_dt and not invalid_time:
+            m_en = re.search(r"\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?!\d)\s*(am|pm)\b", clean_text, re.I)
             if m_en:
                 hr = int(m_en.group(1))
                 minute = int(m_en.group(2)) if m_en.group(2) else 0
                 ampm = m_en.group(3).lower()
-                if ampm == "pm" and hr < 12:
-                    hr += 12
-                elif ampm == "am" and hr == 12:
-                    hr = 0
-                target_dt = now.replace(hour=hr, minute=minute, second=0, microsecond=0)
-                if target_dt <= now:
-                    target_dt += timedelta(days=1)
+                if minute > 59 or not 1 <= hr <= 12:
+                    invalid_time = True
+                else:
+                    if ampm == "pm" and hr < 12:
+                        hr += 12
+                    elif ampm == "am" and hr == 12:
+                        hr = 0
+                    target_dt = _target(hr, minute)
 
                 clean_text = clean_text.replace(m_en.group(0), " ")
+
+        # 3. Bare 24-hour format: HH:MM, optionally preceded by "at"
+        # (documented for the reminder API/tool, e.g. "16:30").
+        if not target_dt and not invalid_time:
+            m_bare = re.search(
+                r"\b(?:at\s+)?(\d{1,2}):(\d{2})(?!\d)\s*"
+                r"(صباحاً|صباحا|مساءً|مساء|عصراً|عصرا|ظهراً|ظهرا|بالليل)?",
+                clean_text,
+                re.I,
+            )
+            if m_bare:
+                hr = int(m_bare.group(1))
+                minute = int(m_bare.group(2))
+                ampm = m_bare.group(3) or ""
+                if minute > 59 or hr > 23 or (ampm and not 1 <= hr <= 12):
+                    invalid_time = True
+                else:
+                    if ampm in ["مساءً", "مساء", "عصراً", "عصرا", "بالليل", "ظهراً", "ظهرا"] and hr < 12:
+                        hr += 12
+                    elif ampm in ["صباحاً", "صباحا"] and hr == 12:
+                        hr = 0
+                    target_dt = _target(hr, minute)
+
+                clean_text = clean_text.replace(m_bare.group(0), " ")
 
         # Clean title
         clean_title = re.sub(

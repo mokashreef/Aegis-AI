@@ -229,7 +229,11 @@ class PluginLoader:
                     )
                     continue
 
-                mod_filename, handler_name = entrypoint_str.split(":", 1)
+                # rsplit: a Windows drive entrypoint ("C:\evil.py:run")
+                # contains a colon in the path itself; splitting on the
+                # first colon would hide the drive letter from the
+                # absolute-path check below and look for a file named "C".
+                mod_filename, handler_name = entrypoint_str.rsplit(":", 1)
                 mod_filename = mod_filename.strip()
                 normalized = mod_filename.replace("\\", "/")
                 if Path(normalized).is_absolute() or _WINDOWS_DRIVE_RE.match(mod_filename):

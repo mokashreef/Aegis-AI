@@ -14,3 +14,13 @@ storage/*.db
 storage/logs
 node_modules
 apps/desktop-ui/node_modules
+
+# Not copied by the Dockerfile; keep the build context small.
+assets/
+docs/
+AegisAI.exe
+AegisAI.vbs
+**/__pycache__/
+**/*.pyc
+storage/
+scripts/

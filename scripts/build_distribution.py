@@ -1,4 +1,10 @@
 """
+DEPRECATED / LEGACY: pre-Tauri Windows packager, kept for reference.
+Current releases are built by .github/workflows/release.yml (Tauri NSIS
+on Windows); see docs/RELEASING.md. This script and
+installer/aegis_setup.iss are not run by CI, and VERSION below no longer
+tracks the app version. Removal needs an explicit maintainer decision.
+
 Aegis AI - Automated Windows Distribution & Portable Release Packager.
 Assembles the complete zero-friction distribution bundle, validates bundled
 frontend assets, bundles local ONNX models, and generates release archives with SHA256 hashes.

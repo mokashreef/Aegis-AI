@@ -1,3 +1,13 @@
+; DEPRECATED / LEGACY - do not use for releases.
+; This Inno Setup script belongs to the pre-Tauri Windows packager
+; (scripts/build_distribution.py, which stages ..\build\AegisAI). It is
+; not built by any GitHub Actions workflow, and its version below
+; (0.2.0-alpha) has not tracked the app version for a long time.
+; Current Windows releases are the Tauri NSIS installer (*-setup.exe)
+; built by .github/workflows/release.yml - see docs/RELEASING.md.
+; Kept only as a reference for the legacy shell; removal is tracked
+; separately and needs an explicit maintainer decision.
+;
 ; Inno Setup Script for Aegis AI Windows Desktop Companion
 ; Open-source, zero-friction installer creating Desktop and Start Menu shortcuts,
 ; registering uninstaller, and providing optional autostart on Windows boot.

@@ -51,3 +51,8 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 
 # Start the core engine daemon
 CMD ["python", "-m", "uvicorn", "aegis_core.main:app", "--host", "0.0.0.0", "--port", "8420"]
+
+
+# Persist runtime state (AEGIS_STORAGE_DIR) across container recreation.
+# Declared after the chown above so a fresh volume inherits aegis ownership.
+VOLUME ["/app/storage"]

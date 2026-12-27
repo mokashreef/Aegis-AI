@@ -18,10 +18,25 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - name: Tag must equal tauri.conf.json version
+      - name: Tag and every version copy must agree
         run: |
           V="$(jq -r .version apps/desktop-ui/src-tauri/tauri.conf.json)"
-          test "v$V" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$V"; exit 1; }
+          test "v$V" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$V (tauri.conf.json)"; exit 1; }
+          # The version lives in five copies; a forgotten bump in any of them
+          # ships a bundle that reports the wrong version (config.py is what
+          # /api/health reports). Fail fast, naming the drifting file.
+          check() {  # $1 = file, $2 = extracted version
+            test "$2" = "$V" || { echo "version drift: $1 has '$2', expected '$V'"; exit 1; }
+          }
+          check apps/desktop-ui/package.json \
+            "$(jq -r .version apps/desktop-ui/package.json)"
+          check apps/desktop-ui/src-tauri/Cargo.toml \
+            "$(grep -m1 '^version' apps/desktop-ui/src-tauri/Cargo.toml | cut -d'"' -f2)"
+          check backend/pyproject.toml \
+            "$(grep -m1 '^version' backend/pyproject.toml | cut -d'"' -f2)"
+          check backend/aegis_core/config.py \
+            "$(grep -m1 'app_version' backend/aegis_core/config.py | sed -E 's/.*default="([^"]+)".*/\1/')"
+          echo "all five version copies agree on $V"
 
   build:
     needs: verify-version

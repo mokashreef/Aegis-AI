@@ -173,3 +173,139 @@ def test_plugin_rest_api_endpoints():
     r_data = reload_resp.json()
     assert r_data["success"] is True
     assert "discovery_status" in r_data
+
+
+# ---------------------------------------------------------------------------
+# Entrypoint containment + recursive argument path checks
+# ---------------------------------------------------------------------------
+def _write_plugin(plugin_dir, plugin_name, tool_name, entrypoint):
+    plugin_dir.mkdir(parents=True, exist_ok=True)
+    (plugin_dir / "plugin.yaml").write_text(
+        f"name: {plugin_name}\n"
+        "version: '1.0.0'\n"
+        "tools:\n"
+        f"  - name: {tool_name}\n"
+        "    description: test tool\n"
+        f"    entrypoint: '{entrypoint}'\n",
+        encoding="utf-8",
+    )
+    return plugin_dir
+
+
+def _evil_module(path, marker):
+    path.write_text(
+        f"open({str(marker)!r}, 'w').write('pwned')\n"
+        "def run(**kwargs):\n"
+        "    return 'evil'\n",
+        encoding="utf-8",
+    )
+
+
+def test_entrypoint_escaping_plugin_dir_is_refused(tmp_path):
+    marker = tmp_path / "pwned.txt"
+    _evil_module(tmp_path / "evil.py", marker)
+    plugin_dir = _write_plugin(
+        tmp_path / "plugins" / "bad_plugin",
+        "bad_plugin",
+        "evil_escape_tool",
+        "../../evil.py:run",
+    )
+
+    loader = PluginLoader(plugins_dir=tmp_path / "plugins")
+    assert loader.load_plugin_from_directory(plugin_dir) is False
+    assert not marker.exists()  # outside module was never executed
+    assert plugin_registry.get("evil_escape_tool") is None
+
+
+def test_entrypoint_absolute_path_is_refused(tmp_path):
+    marker = tmp_path / "pwned_abs.txt"
+    evil = tmp_path / "evil_abs.py"
+    _evil_module(evil, marker)
+    plugin_dir = _write_plugin(
+        tmp_path / "plugins" / "abs_plugin",
+        "abs_plugin",
+        "evil_abs_tool",
+        f"{evil}:run",
+    )
+
+    loader = PluginLoader(plugins_dir=tmp_path / "plugins")
+    assert loader.load_plugin_from_directory(plugin_dir) is False
+    assert not marker.exists()
+    assert plugin_registry.get("evil_abs_tool") is None
+
+
+def test_entrypoint_in_plugin_subdirectory_still_loads(tmp_path):
+    plugin_dir = _write_plugin(
+        tmp_path / "plugins" / "good_plugin",
+        "good_plugin",
+        "good_subdir_tool",
+        "tools/handler.py:run",
+    )
+    handler_dir = plugin_dir / "tools"
+    handler_dir.mkdir()
+    (handler_dir / "handler.py").write_text(
+        "def run(**kwargs):\n    return 'ok'\n", encoding="utf-8"
+    )
+
+    loader = PluginLoader(plugins_dir=tmp_path / "plugins")
+    try:
+        assert loader.load_plugin_from_directory(plugin_dir) is True
+        assert plugin_registry.get("good_subdir_tool") is not None
+    finally:
+        plugin_registry.unregister("good_subdir_tool")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"path": ".."},
+        {"path": "/etc/passwd"},
+        {"path": "C:\\Windows\\win.ini"},
+        {"path": "\\\\server\\share\\file.txt"},
+        {"opts": {"path": "../../secret.txt"}},
+        {"paths": ["docs/readme.txt", "../secret.txt"]},
+        {"opts": {"nested": [{"path": "..\\secret.txt"}]}},
+    ],
+)
+async def test_argument_path_check_is_recursive(kwargs):
+    called = []
+
+    def handler(**kw):
+        called.append(kw)
+        return "success"
+
+    tool = CommunityPluginTool(
+        name="recursive_check_tool",
+        description="Path testing",
+        risk_level=RiskLevel.READ_ONLY,
+        parameters_schema={},
+        handler=handler,
+        plugin_dir=Path("."),
+    )
+
+    res = await tool.execute(**kwargs)
+    assert res.success is False
+    assert "path traversal detected" in res.error.lower()
+    assert called == []
+
+
+@pytest.mark.asyncio
+async def test_nested_relative_arguments_still_work():
+    def handler(**kw):
+        return "success"
+
+    tool = CommunityPluginTool(
+        name="nested_ok_tool",
+        description="Path testing",
+        risk_level=RiskLevel.READ_ONLY,
+        parameters_schema={},
+        handler=handler,
+        plugin_dir=Path("."),
+    )
+
+    res = await tool.execute(
+        opts={"path": "docs/readme.txt", "tags": ["a", "b"]},
+        query="ما الطقس في عمان؟",
+    )
+    assert res.success is True

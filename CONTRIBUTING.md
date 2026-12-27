@@ -54,7 +54,8 @@ python -m venv .venv
 # Upgrade pip and install development dependencies
 pip install --upgrade pip
 pip install -r backend/requirements.txt -r backend/requirements-dev.txt
-# Optional heavy voice stack:
+# Voice stack (STT/TTS/wake word) is already in requirements.txt;
+# this only adds the optional Piper offline TTS extra:
 pip install -r backend/requirements-voice.txt
 ```
 

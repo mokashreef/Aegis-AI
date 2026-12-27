@@ -385,3 +385,21 @@ with `PYTHONPATH` set to the `backend/` folder. Exposed tools are
 read-only (`aegis_version`, `aegis_personas`,
 `aegis_visual_memory_search`, `aegis_setups`); incognito mode blocks
 visual-memory reads.
+
+## Docker
+
+Build and run the core daemon in a container (it runs as a non-root user, and runtime state persists in the `aegis-data` volume):
+
+```bash
+docker build -t aegis-ai .
+docker run --rm -p 127.0.0.1:8420:8420 -v aegis-data:/app/storage aegis-ai
+```
+
+Then open <http://127.0.0.1:8420>.
+
+> [!WARNING]
+> **Publish the port on loopback only, exactly as shown (`127.0.0.1:8420:8420`).** The daemon binds `0.0.0.0` inside the container and the API has **no authentication**, so a plain `-p 8420:8420` (or any non-loopback publish) exposes the full local API, including filesystem and automation tools, to everyone who can reach that port on your network. Only publish it beyond loopback behind your own authenticated reverse proxy or VPN.
+
+
+
+

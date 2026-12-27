@@ -104,12 +104,19 @@ def validate_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
             tokens = [t.strip().lower() for t in value.split("+") if t.strip()]
             modifiers = {"alt", "menu", "ctrl", "control", "shift", "win", "super", "meta", "windows"}
             keys = [t for t in tokens if t not in modifiers]
+            is_function_key = bool(keys) and bool(re.fullmatch(r"f([1-9]|1[0-2])", keys[0]))
             valid_key = (
                 len(keys) == 1
                 and (keys[0] in VK_MAP or (len(keys[0]) == 1 and keys[0].isalnum())
-                     or re.fullmatch(r"f([1-9]|1[0-2])", keys[0]))
+                     or is_function_key)
             )
-            if not valid_key or len(tokens) != len(set(tokens)):
+            # A bare key (or Shift+key, i.e. normal typing) as a *global*
+            # hotkey would summon the overlay on every keypress. Require
+            # Alt/Ctrl/Win, except for F1-F12 which are safe alone and are
+            # offered as presets (F4/F9 in desktop/hotkey.py).
+            strong_modifiers = {"alt", "menu", "ctrl", "control", "win", "super", "meta", "windows"}
+            has_strong_modifier = any(t in strong_modifiers for t in tokens)
+            if not valid_key or len(tokens) != len(set(tokens)) or not (has_strong_modifier or is_function_key):
                 raise SettingsValidationError(
                     f"ما قدرت أفهم الاختصار «{value}». جرّب صيغة مثل Alt+Space أو Ctrl+Shift+A."
                 )

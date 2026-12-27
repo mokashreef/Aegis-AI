@@ -22,3 +22,5 @@ AegisAI.exe
 AegisAI.vbs
 **/__pycache__/
 **/*.pyc
+storage/
+scripts/

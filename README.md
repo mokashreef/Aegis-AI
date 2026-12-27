@@ -263,7 +263,10 @@ cd apps/desktop-ui && npm ci && npm run tauri -- dev
 ```
 
 On Windows the legacy shell still works: `.\AegisAI.exe` or `python aegis.py`.
-Optional local voice stack: `pip install -r backend/requirements-voice.txt`.
+The voice stack (faster-whisper STT, edge-tts, wake word) already ships in
+`backend/requirements.txt`, so push-to-talk works out of the box; model
+weights download once on first use. Only Piper offline TTS is an optional
+extra: `pip install -r backend/requirements-voice.txt`.
 
 ---
 

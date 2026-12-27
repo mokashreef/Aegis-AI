@@ -34,8 +34,8 @@ Closes # (issue number if applicable)
 ## Testing Checklist
 
 - [ ] Unit tests added / updated and passing (`pytest backend/tests`)
-- [ ] Frontend type-check & lint passing (`npm run check` / `npm run lint`)
-- [ ] Manual verification performed on Windows desktop
+- [ ] Frontend type-check & build passing (`npm run check` / `npm run build` in `apps/desktop-ui`)
+- [ ] Manual verification performed (note the OS: Windows / macOS / Linux)
 - [ ] No regression introduced to existing hotkeys or automation flows
 
 ## Screenshots / Video / Demos (if applicable)

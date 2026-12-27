@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Docker image now runs as the non-root `aegis` user (#50).
+- WebSocket connections from foreign origins are rejected (#28), and document upload filenames are sanitized against path traversal (#29).
+- Plugin entrypoints are contained inside the plugin directory (#43).
+
+### Fixed
+
+- Global hotkey setting now requires a real modifier key (#49).
+- Arabic and relative reminder times parse correctly (#42), and reminder cancellation is only reported when a row actually changed (#30).
+- MCP server answers malformed JSON-RPC input instead of crashing (#33).
+- Pollinations direct fallback URL fully encodes the prompt (#32).
+- String preference types stay intact on memory read-back (#31).
+
+### Changed
+
+- Release pipeline: `latest` container tag is published on releases (#47), package publishing is serialized per release (#25), npm publish is idempotent (#22), linuxdeploy build tools are kept out of release assets (#23), and all five version declarations are verified to agree (#41).
+- Dependabot now watches GitHub Actions, pip, npm, and Cargo (#39).
+
+### Documentation
+
+- Security policy lists current supported versions and the reporting channel (#40); releasing docs cover partial publish and the packages workflow (#51); voice stack docs clarify only Piper is optional (#52); legacy Inno packager is marked deprecated (#53); PR template checklist uses commands that exist (#48); README downloads refreshed for v2.3.0 (#24).
+
+
 ## [2.3.0] - 2026-12-25
 
 Windows user-test defects (published v2.2.1 installer, run 51670300745)

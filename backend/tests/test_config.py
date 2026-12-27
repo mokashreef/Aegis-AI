@@ -22,3 +22,11 @@ def test_settings_storage_resolution():
     assert s.storage_dir.exists()
     assert s.logs_dir.exists()
 
+
+def test_default_cors_origins_cover_loopback_ui():
+    """The daemon binds 127.0.0.1 and the README/Docker flow opens
+    http://127.0.0.1:8420, so that exact origin must be allowed, not
+    only the localhost spelling."""
+    s = Settings()
+    assert "http://127.0.0.1:8420" in s.cors_origins
+    assert "http://localhost:8420" in s.cors_origins

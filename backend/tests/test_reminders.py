@@ -63,6 +63,38 @@ def test_absolute_time_parsing():
     assert dt1 >= now or (dt1 + timedelta(days=1)) >= now
 
 
+def test_absolute_time_parsing_bare_24h():
+    """Documented bare 24-hour times ('16:30', 'at 17:30') parse as clock times."""
+    dt, title = ReminderManager.parse_absolute_time("16:30")
+    assert dt is not None
+    assert (dt.hour, dt.minute) == (16, 30)
+    assert title == ""
+
+    dt, title = ReminderManager.parse_absolute_time("at 17:30 meeting")
+    assert dt is not None
+    assert (dt.hour, dt.minute) == (17, 30)
+    assert title == "meeting"
+
+    dt, _ = ReminderManager.parse_absolute_time("09:00")
+    assert dt is not None
+    assert (dt.hour, dt.minute) == (9, 0)
+
+
+def test_absolute_time_parsing_rejects_out_of_range():
+    """Out-of-range times return (None, title) instead of raising ValueError."""
+    for text in [
+        "ذكرني الساعة 25 باجتماع",
+        "الساعة 4:99",
+        "الساعة 13 مساءً",
+        "remind me at 13 pm",
+        "at 12:60 pm",
+        "25:30",
+        "16:99",
+    ]:
+        dt, _title = ReminderManager.parse_absolute_time(text)
+        assert dt is None, f"expected no target for {text!r}, got {dt}"
+
+
 def test_timer_intent_routing():
     """Verifies that timer commands route to set_timer with duration_seconds."""
     prompts = [

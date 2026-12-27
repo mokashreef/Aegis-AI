@@ -234,6 +234,22 @@ def test_entrypoint_absolute_path_is_refused(tmp_path):
     assert plugin_registry.get("evil_abs_tool") is None
 
 
+def test_entrypoint_windows_drive_path_is_refused_on_any_os(tmp_path):
+    # Regression: "C:\\evil.py:run" was split at the drive colon, so the
+    # absolute-path check never saw the drive letter and the plugin was
+    # reported as loaded with zero tools instead of being refused.
+    plugin_dir = _write_plugin(
+        tmp_path / "plugins" / "win_plugin",
+        "win_plugin",
+        "evil_win_tool",
+        "C:\\\\evil.py:run",
+    )
+
+    loader = PluginLoader(plugins_dir=tmp_path / "plugins")
+    assert loader.load_plugin_from_directory(plugin_dir) is False
+    assert plugin_registry.get("evil_win_tool") is None
+
+
 def test_entrypoint_in_plugin_subdirectory_still_loads(tmp_path):
     plugin_dir = _write_plugin(
         tmp_path / "plugins" / "good_plugin",

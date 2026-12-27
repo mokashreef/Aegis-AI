@@ -12,36 +12,36 @@
 # on macOS and Linux while preserving full Windows behaviour.
 
 # Core Web & API Framework
-fastapi>=0.110.0
-uvicorn[standard]>=0.28.0
-pydantic>=2.6.0
-pydantic-settings>=2.2.0
-websockets>=12.0
-httpx>=0.27.0
-aiofiles>=23.2.1
-python-multipart>=0.0.9
-pypdf>=5.0.0
-pyyaml>=6.0.1
+fastapi>=0.168.4
+uvicorn[standard]>=0.58.0
+pydantic>=2.14.4
+pydantic-settings>=2.16.4
+websockets>=17.4
+httpx>=0.29.0
+aiofiles>=25.1.0
+python-multipart>=0.0.37
+pypdf>=7.4.2
+pyyaml>=6.0.5
 # Arabic/English neural TTS (light, free, no key) — must ship in sidecar
-edge-tts>=6.1.0
+edge-tts>=7.4.2
 
 # Voice in the bundle (v2.0.0): offline STT + English-only wake word.
 # faster-whisper pulls ctranslate2/tokenizers/av/huggingface-hub itself.
-faster-whisper>=1.0.0
-onnxruntime>=1.18.0
-numpy>=1.26.0
-sounddevice>=0.5.0
+faster-whisper>=1.2.1
+onnxruntime>=1.32.0
+numpy>=2.5.5
+sounddevice>=0.5.6
 
 # Cross-platform desktop helpers
-psutil>=5.9.8
-Pillow>=10.0.0
-mss>=9.0.0
+psutil>=7.2.2
+Pillow>=13.0.0
+mss>=10.2.0
 
 # Windows-only integrations (legacy pywebview shell, tray, CoreAudio, OCR).
 # The Tauri shell replaces pywebview/pystray on every OS; they remain here,
 # marker-gated, so the existing Windows entrypoint (aegis.py) keeps working.
-pywebview>=6.0.0; sys_platform == "win32"
+pywebview>=6.2.1; sys_platform == "win32"
 pystray>=0.19.5; sys_platform == "win32"
-pycaw>=2024.0.0; sys_platform == "win32"
-comtypes>=1.4.0; sys_platform == "win32"
+pycaw>=20260927; sys_platform == "win32"
+comtypes>=1.5.1; sys_platform == "win32"
 winocr>=0.0.15; sys_platform == "win32"

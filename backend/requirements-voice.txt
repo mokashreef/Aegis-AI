@@ -5,4 +5,4 @@
 # which stays opt-in because of its size; without it, TTS uses edge-tts
 # (free, no key, needs internet) and reports failures honestly.
 #   pip install -r backend/requirements.txt -r backend/requirements-voice.txt
-piper-tts>=1.2.0
+piper-tts>=1.9.2

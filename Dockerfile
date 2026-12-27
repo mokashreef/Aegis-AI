@@ -12,7 +12,9 @@ WORKDIR /app
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONPATH=/app/backend
+    PYTHONPATH=/app/backend \
+    HOME=/home/aegis \
+    AEGIS_STORAGE_DIR=/app/storage
 
 # Install runtime utilities
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -29,6 +31,16 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY backend ./backend
 COPY aegis.py pyproject.toml ./
 COPY --from=frontend-builder /app/apps/desktop-ui/dist ./apps/desktop-ui/dist
+
+# Run as a non-root user. All runtime state (SQLite db, logs, notes,
+# plugin dir, model downloads, caches) lives under AEGIS_STORAGE_DIR
+# (see backend/aegis_core/config.py), so that is the only path that
+# must be writable; the application code stays read-only.
+RUN groupadd --system aegis && \
+    useradd --system --gid aegis --home-dir /home/aegis --create-home aegis && \
+    mkdir -p /app/storage && \
+    chown -R aegis:aegis /app/storage /home/aegis
+USER aegis
 
 # Expose Aegis HTTP & WebSocket port
 EXPOSE 8420

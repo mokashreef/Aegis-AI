@@ -16,10 +16,14 @@ ENV PYTHONUNBUFFERED=1 \
     HOME=/home/aegis \
     AEGIS_STORAGE_DIR=/app/storage
 
-# Install runtime utilities
+# Install runtime utilities. libportaudio2 is required at import time by
+# sounddevice, which ships in backend/requirements.txt (voice stack in core
+# since v2.0.0); without it the microphone/wake-word import fails in the
+# container even though pip installed the wheel successfully.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
+    libportaudio2 \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python requirements
@@ -45,9 +49,10 @@ USER aegis
 # Expose Aegis HTTP & WebSocket port
 EXPOSE 8420
 
-# Health check
+# Health check. Probe IPv4 explicitly: uvicorn binds 0.0.0.0, while
+# localhost may resolve to ::1 first and make the healthcheck flap.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8420/api/health || exit 1
+    CMD curl -f http://127.0.0.1:8420/api/health || exit 1
 
 # Start the core engine daemon
 CMD ["python", "-m", "uvicorn", "aegis_core.main:app", "--host", "0.0.0.0", "--port", "8420"]

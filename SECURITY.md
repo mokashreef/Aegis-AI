@@ -8,8 +8,8 @@ Only the latest release and the current active development branch receive active
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 0.1.x   | :white_check_mark: |
-| < 0.1.0 | :x:                |
+| 2.3.x   | :white_check_mark: |
+| < 2.3.0 | :x:                |
 
 ## Architectural Security Model
 
@@ -20,7 +20,7 @@ Aegis AI operates under five immutable security principles:
    - No telemetry, analytics, or conversational tokens are transmitted to proprietary cloud backends without explicit user consent.
 2. **Zero Mandatory Paid Services & Secrets**:
    - No API keys are required for out-of-the-box operation.
-   - Any optionally added third-party keys are stored locally using Windows DPAPI (Data Protection API) or encrypted configuration files.
+   - Any optionally added third-party keys are supplied by the user through environment variables or local configuration files (`.env` files are git-ignored) and are never transmitted anywhere except to the provider the user configured.
 3. **Execution Guardrails & Destructive Action Interception**:
    - Autonomous agent actions that modify files, execute shell commands, or interact with external applications run through a granular permission layer.
    - Critical operations (e.g., permanent file deletion, process termination, system configuration changes) enforce user confirmation prompts.
@@ -36,7 +36,6 @@ If you discover a security vulnerability within Aegis AI, please **do not** open
 
 Instead, please report the vulnerability privately via:
 - **GitHub Security Advisories**: Navigate to the repository's "Security" tab and select "Report a vulnerability".
-- **Security Response Team**: Email security advisories directly to the maintainers at `security@aegis-ai.local` (or through GitHub private disclosure).
 
 ### When reporting, please provide:
 - A clear description of the vulnerability and its potential impact.

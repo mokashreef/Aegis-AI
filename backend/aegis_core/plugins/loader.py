@@ -1,13 +1,16 @@
 """
 Aegis AI - Modular Community Plugin & Python Tool Loader.
-Auto-discovers and dynamically registers third-party tools from storage/plugins/,
-parses standardized plugin.yaml manifests, and executes tools within isolated sandboxes.
+Auto-discovers and dynamically registers third-party tools from storage/plugins/
+and parses standardized plugin.yaml manifests. Plugins execute in-process with
+the daemon's full privileges: they are trusted code, NOT sandboxed. Only
+install plugins whose source you trust.
 """
 
 import asyncio
 import importlib.util
 import inspect
 from pathlib import Path
+import re
 import time
 from typing import Any, Callable, Dict, List, Optional
 from pydantic import BaseModel, Field
@@ -16,6 +19,29 @@ from aegis_core.config import STORAGE_DIR
 from aegis_core.plugins.base import BaseTool, RiskLevel, ToolResult
 from aegis_core.plugins.registry import plugin_registry
 from aegis_core.utils.logger import logger
+
+_WINDOWS_DRIVE_RE = re.compile(r"^[a-zA-Z]:[\\/]")
+
+
+def _is_unsafe_path_string(value: str) -> bool:
+    """True for absolute paths or any '..' path segment (either separator)."""
+    if value.startswith(("/", "\\")) or _WINDOWS_DRIVE_RE.match(value):
+        return True
+    return ".." in re.split(r"[/\\]", value)
+
+
+def _contains_unsafe_path(value: Any) -> bool:
+    """Recursive _is_unsafe_path_string check over dict/list/tuple/set args."""
+    if isinstance(value, str):
+        return _is_unsafe_path_string(value)
+    if isinstance(value, dict):
+        return any(
+            _contains_unsafe_path(k) or _contains_unsafe_path(v)
+            for k, v in value.items()
+        )
+    if isinstance(value, (list, tuple, set)):
+        return any(_contains_unsafe_path(item) for item in value)
+    return False
 
 
 class ToolManifestItem(BaseModel):
@@ -39,7 +65,8 @@ class PluginManifest(BaseModel):
 
 
 class CommunityPluginTool(BaseTool):
-    """Wraps dynamically loaded community tool functions or classes with execution isolation."""
+    """Wraps a dynamically loaded community tool with a timeout and argument
+    path checks. This is not a sandbox: the handler runs in-process."""
 
     def __init__(
         self,
@@ -60,12 +87,14 @@ class CommunityPluginTool(BaseTool):
         self._timeout_seconds = timeout_seconds
 
     async def execute(self, **kwargs: Any) -> ToolResult:
-        """Executes the community tool inside an isolated async/thread wrapper with timeout guard."""
+        """Executes the community tool in-process (async or thread) with a timeout guard."""
         start_time = time.perf_counter()
         try:
-            # 1. Path Sandboxing Check on any path arguments
+            # 1. Argument path check (defense in depth against a model being
+            #    steered into passing traversal/absolute paths; the plugin
+            #    code itself is trusted and unsandboxed).
             for arg_k, arg_v in kwargs.items():
-                if isinstance(arg_v, str) and ("../" in arg_v or "..\\" in arg_v):
+                if _contains_unsafe_path(arg_v):
                     return ToolResult(
                         success=False,
                         error=f"Security violation: path traversal detected in argument '{arg_k}'.",
@@ -184,6 +213,13 @@ class PluginLoader:
             plugin_id = manifest.name
             registered_tools: List[str] = []
 
+            # Validate every entrypoint before executing any plugin code.
+            # The entrypoint file must live inside the plugin directory:
+            # "../../evil.py:run" (or an absolute path, or a symlink pointing
+            # out) would otherwise exec arbitrary files on disk. A plugin
+            # whose manifest tries to escape its directory is refused whole.
+            plugin_root = dir_path.resolve()
+            validated_tools = []
             for tool_item in manifest.tools:
                 entrypoint_str = tool_item.entrypoint
                 if ":" not in entrypoint_str:
@@ -193,12 +229,32 @@ class PluginLoader:
                     )
                     continue
 
-                mod_filename, handler_name = entrypoint_str.split(":", 1)
-                py_file = dir_path / mod_filename.strip()
+                # rsplit: a Windows drive entrypoint ("C:\evil.py:run")
+                # contains a colon in the path itself; splitting on the
+                # first colon would hide the drive letter from the
+                # absolute-path check below and look for a file named "C".
+                mod_filename, handler_name = entrypoint_str.rsplit(":", 1)
+                mod_filename = mod_filename.strip()
+                normalized = mod_filename.replace("\\", "/")
+                if Path(normalized).is_absolute() or _WINDOWS_DRIVE_RE.match(mod_filename):
+                    logger.error(
+                        "Refusing plugin '%s': entrypoint '%s' is an absolute path.",
+                        plugin_id, entrypoint_str,
+                    )
+                    return False
+                py_file = (dir_path / normalized).resolve()
+                if not py_file.is_relative_to(plugin_root):
+                    logger.error(
+                        "Refusing plugin '%s': entrypoint '%s' escapes the plugin directory.",
+                        plugin_id, entrypoint_str,
+                    )
+                    return False
                 if not py_file.is_file():
                     logger.error("Entrypoint file '%s' not found for plugin '%s'", py_file, plugin_id)
                     continue
+                validated_tools.append((tool_item, py_file, handler_name.strip()))
 
+            for tool_item, py_file, handler_name in validated_tools:
                 # Load module dynamically
                 spec = importlib.util.spec_from_file_location(
                     f"aegis_community_{plugin_id}_{tool_item.name}",
@@ -211,7 +267,7 @@ class PluginLoader:
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
 
-                handler = getattr(module, handler_name.strip(), None)
+                handler = getattr(module, handler_name, None)
                 if not handler:
                     logger.error("Handler '%s' not found in %s", handler_name, py_file)
                     continue

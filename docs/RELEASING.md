@@ -5,10 +5,13 @@ Nothing is built or uploaded from a maintainer's machine.
 
 ## Cut a release
 
-1. Bump the version in **one** place: `apps/desktop-ui/src-tauri/tauri.conf.json`
-   (keep `package.json`, `Cargo.toml` and `backend/pyproject.toml` in sync).
+1. Bump the version in **all five** copies: `apps/desktop-ui/src-tauri/tauri.conf.json`,
+   `apps/desktop-ui/package.json`, `apps/desktop-ui/src-tauri/Cargo.toml`,
+   `backend/pyproject.toml` and `app_version` in `backend/aegis_core/config.py`
+   (the last is what `/api/health` reports).
 2. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-   The workflow fails fast if the tag and `tauri.conf.json` disagree.
+   The workflow fails fast, naming the drifting file, if the tag or any of
+   the five copies disagree.
 3. Each OS runner builds natively (PyInstaller cannot cross-compile):
    - Windows x64: NSIS installer (`*-setup.exe`)
    - macOS Apple Silicon + Intel: `.dmg`

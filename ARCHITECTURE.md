@@ -19,7 +19,7 @@ graph TD
     Router -.-> Free[Free zero-key fallback]
     Core --> Tools[Desktop tools - per-OS adapters]
     Core --> DB[(Local SQLite)]
-    Core --> Voice[Optional voice stack]
+    Core --> Voice[Voice stack - in core bundle]
 ```
 
 ### 1. Tauri 2 shell — `apps/desktop-ui/src-tauri` (Rust)
@@ -56,25 +56,31 @@ bridge on legacy Windows, and the REST endpoint otherwise.
 
 ### 3. Core — `backend/aegis_core` (Python 3.11+, FastAPI)
 
-- **Light cross-platform core** (`backend/requirements.txt`): API gateway,
+- **Cross-platform core** (`backend/requirements.txt`): API gateway,
   agent/intent routing (Arabic + English), AI runtime router (local Ollama
   first, free zero-key fallback), SQLite memory, document RAG, reminders,
-  plugin registry, desktop tools.
+  plugin registry, desktop tools — and, since v2.0.0, the voice stack
+  (faster-whisper STT, edge-tts, ONNX wake word), so push-to-talk works
+  out of the box. That is not free: the voice wheels add roughly
+  80-100MB of downloads and ~100MB+ to the sidecar, and whisper model
+  weights (~75MB tiny / ~145MB base) download once on first use.
 - **Windows-only integrations are marker-gated**
   (`sys_platform == "win32"`): pywebview, pystray, pycaw/comtypes volume,
   winocr. Their code paths guard on platform and report unavailable
   elsewhere instead of crashing imports.
-- **Optional voice stack** (`backend/requirements-voice.txt`):
-  faster-whisper STT, Piper/Edge TTS, ONNX wake word. The core imports and
-  runs without it; voice features report themselves unavailable.
+- **Optional voice extra** (`backend/requirements-voice.txt`): only Piper
+  offline neural TTS, which stays opt-in because of its size. Without it,
+  TTS uses edge-tts (free, no key, needs internet) and reports failures
+  honestly.
 - Storage: `<repo>/storage` in source checkouts; per-user app-data when
   frozen as a sidecar (`%APPDATA%\AegisAI`, `~/Library/Application
   Support/AegisAI`, `$XDG_DATA_HOME/aegis-ai`).
 
 ## Packaging & CI
 
-- `scripts/build_sidecar.py` freezes the light core with PyInstaller into
-  `src-tauri/binaries/aegis-core-<target-triple>` (Tauri `externalBin`).
+- `scripts/build_sidecar.py` freezes the core (voice stack included) with
+  PyInstaller into `src-tauri/binaries/aegis-core-<target-triple>`
+  (Tauri `externalBin`).
   PyInstaller cannot cross-compile, so each OS runner builds its own.
 - CI (`.github/workflows/ci.yml`): Python tests + Tauri fmt/check/clippy on
   Ubuntu/Windows/macOS, frontend type-check + build.
@@ -102,8 +108,8 @@ Aegis-AI/
 │   ├── aegis_core/           # FastAPI core (agent, ai_runtime, automation,
 │   │                         #   desktop, memory, plugins, voice, api)
 │   ├── tests/
-│   ├── requirements.txt      # light cross-platform core
-│   ├── requirements-voice.txt# optional heavy voice stack
+│   ├── requirements.txt      # cross-platform core, voice stack included
+│   ├── requirements-voice.txt# optional extra: Piper offline TTS only
 │   └── requirements-dev.txt
 ├── scripts/                  # sidecar build, env setup, legacy Windows tools
 ├── docs/                     # RELEASING.md, landing page

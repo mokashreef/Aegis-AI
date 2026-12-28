@@ -17,6 +17,9 @@ class SlowProbeProvider:
 
     async def pull_model_stream(self, model):
         self.pull_starts += 1
+        # A real pull takes minutes; keep the task running while the
+        # second start() performs its already-running check.
+        await asyncio.sleep(0.2)
         yield {"percent": 50.0, "completed_bytes": 1, "total_bytes": 2}
         yield {"percent": 100.0, "completed_bytes": 2, "total_bytes": 2}
 

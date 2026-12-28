@@ -214,11 +214,12 @@ class NeuralTTSEngine:
     def _fail(self, detail: str = "") -> TTSUnavailableError:
         self.last_error_ar = (
             "تعذر توليد الصوت حالياً. النطق العصبي (edge-tts) يحتاج اتصالاً بالإنترنت، "
-            "ولا يوجد صوت Piper محلي مثبت كبديل. تحقق من الاتصال ثم جرّب مجدداً."
+            "ولا يوجد صوت Piper محلي مثبت بلغة هذا النص كبديل. تحقق من الاتصال ثم جرّب مجدداً."
         )
         self.last_error_en = (
             "Could not synthesize speech. Neural TTS (edge-tts) needs internet "
-            "and no local Piper voice is installed as a fallback. Check the connection and retry."
+            "and no local Piper voice for this text's language is installed as a fallback. "
+            "Check the connection and retry."
         )
         if detail:
             logger.warning("TTS total failure: %s", detail)
@@ -289,8 +290,13 @@ class NeuralTTSEngine:
         else:
             edge_error = RuntimeError("edge-tts package is not installed in this build")
 
-        # 3. Offline Fallback to Piper if a voice model is installed
-        if piper_engine.is_model_installed(DEFAULT_PIPER_ARABIC_VOICE):
+        # 3. Offline Fallback to Piper if a voice model is installed.
+        # The bundled Piper voices are Arabic only: never speak English
+        # text in an Arabic voice (mirror of voice_for_text's rule) —
+        # fail honestly instead so the caller can report/show the text.
+        if detect_text_language(clean_text) == "ar" and piper_engine.is_model_installed(
+            DEFAULT_PIPER_ARABIC_VOICE
+        ):
             try:
                 import asyncio
                 wav_data = await asyncio.to_thread(

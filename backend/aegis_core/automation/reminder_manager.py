@@ -174,7 +174,9 @@ class ReminderManager:
         clean_title = text_clean
         clean_title = re.sub(
             r"^(?:ممكن\s+)?(?:اضبط|حط|سوي|اعمل|شغل|عين|حدد)?\s*(?:مؤقت|منبه|تنبيه|تذكير|ذكرني|نبهني)?\s*"
-            r"(?:بـ|ب|لـ|عن|على|ان|أني|اني)?\s*(?:بعد|لمدة|خلال)?\s*",
+            # The bare ب must not eat the first letter of بعد («ذكرني
+            # بعد 10 دقائق» used to leave the title «عد ...»).
+            r"(?:بـ|ب(?!عد\b)|لـ|عن|على|ان|أني|اني)?\s*(?:بعد|لمدة|خلال)?\s*",
             "",
             clean_title,
             flags=re.IGNORECASE,
@@ -288,7 +290,7 @@ class ReminderManager:
         # Clean title
         clean_title = re.sub(
             r"^(?:ممكن\s+)?(?:اضبط|حط|سوي|اعمل|شغل|عين|حدد)?\s*(?:منبه|تنبيه|تذكير|ذكرني|نبهني)?\s*"
-            r"(?:بـ|ب|لـ|عن|على|ان|أني|اني)?\s*",
+            r"(?:بـ|ب(?!عد\b)|لـ|عن|على|ان|أني|اني)?\s*",
             "",
             clean_text,
             flags=re.IGNORECASE,

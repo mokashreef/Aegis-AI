@@ -304,7 +304,7 @@ class WakeWordListener:
                 try:
                     # Cancelled by a later toggle: do not start.
                     if gen == self._generation and self._desired_enabled:
-                        self.start()
+                        self.start(generation=gen)
                 finally:
                     self._starting = False
                     # Toggled off then on again while this start was in
@@ -330,11 +330,22 @@ class WakeWordListener:
     def desired_enabled(self) -> bool:
         return self._desired_enabled
 
-    def start(self) -> bool:
-        """Starts background audio capture and wake-word listening loop."""
+    def start(self, generation: Optional[int] = None) -> bool:
+        """Starts background audio capture and wake-word listening loop.
+
+        ``generation`` pins this start to the toggle that requested it:
+        loading models can take seconds (first-enable download), and a
+        disable during that window must cancel the start instead of the
+        microphone opening after the user turned the wake word off.
+        """
         if self._is_running:
             return True
-        self._desired_enabled = True
+        with self._lock:
+            if generation is None:
+                self._desired_enabled = True
+                generation = self._generation
+            elif generation != self._generation or not self._desired_enabled:
+                return False
 
         if not SOUNDDEVICE_AVAILABLE:
             self.last_error_ar = "مكتبة الميكروفون (sounddevice) غير متوفرة في هذه النسخة؛ استخدم زر التحدث."
@@ -355,12 +366,25 @@ class WakeWordListener:
                 self.last_error_en = self.engine.last_error_en
                 logger.error("Cannot start WakeWordListener: Engine initialization failed.")
                 return False
-        self.last_error_ar = self.last_error_en = None
-
-        self._is_running = True
-        gen = self._generation
-        self._thread = threading.Thread(target=self._worker_loop, args=(gen,), daemon=True, name="AegisWakeWordWorker")
-        self._thread.start()
+        with self._lock:
+            # Re-check after the slow model load: a stop()/toggle-off
+            # during it bumped the generation and must win.
+            if generation != self._generation or not self._desired_enabled:
+                logger.info("WakeWordListener start cancelled by a later toggle.")
+                return False
+            self.last_error_ar = self.last_error_en = None
+            # Drop audio queued by a previous session so stale chunks
+            # cannot trigger (or be processed) after a re-enable.
+            while True:
+                try:
+                    self._audio_queue.get_nowait()
+                except queue.Empty:
+                    break
+            self._is_running = True
+            self._thread = threading.Thread(
+                target=self._worker_loop, args=(generation,), daemon=True, name="AegisWakeWordWorker"
+            )
+            self._thread.start()
         logger.info("WakeWordListener started on background thread. Listening for '%s'...", self.wake_word)
         return True
 
@@ -394,7 +418,7 @@ class WakeWordListener:
         def _audio_callback(indata, frames, time_info, status):
             if status:
                 logger.debug("Audio stream status: %s", status)
-            if self._is_running:
+            if self._is_running and generation in (-1, self._generation):
                 try:
                     # Flatten to mono 1D float32 array
                     chunk = indata[:, 0].copy() if indata.ndim > 1 else indata.copy()
@@ -411,7 +435,7 @@ class WakeWordListener:
                 dtype="float32",
                 callback=_audio_callback,
             ):
-                while self._is_running:
+                while self._is_running and generation in (-1, self._generation):
                     try:
                         chunk = self._audio_queue.get(timeout=0.2)
                     except queue.Empty:

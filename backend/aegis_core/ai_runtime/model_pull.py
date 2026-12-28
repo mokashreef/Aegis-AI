@@ -48,6 +48,7 @@ class ModelPullManager:
     def __init__(self, provider_factory=None):
         self._provider_factory = provider_factory
         self._task: Optional[asyncio.Task] = None
+        self._start_lock = asyncio.Lock()
         self._state: Dict[str, Any] = {
             "status": "idle",
             "model": RECOMMENDED_OLLAMA_MODEL,
@@ -70,6 +71,13 @@ class ModelPullManager:
 
     async def start(self, model: str = RECOMMENDED_OLLAMA_MODEL) -> Dict[str, Any]:
         """Start the pull in the background; returns immediately."""
+        # Serialize the check-probe-create sequence: without the lock two
+        # concurrent starts both pass the running check during the health
+        # probe await and launch duplicate downloads.
+        async with self._start_lock:
+            return await self._start_locked(model)
+
+    async def _start_locked(self, model: str) -> Dict[str, Any]:
         if self._task is not None and not self._task.done():
             return {
                 **self.get_status(),

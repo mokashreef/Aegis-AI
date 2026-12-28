@@ -125,6 +125,10 @@ def localize_tool_text(
     if not text:
         return text
     cleaned = str(text).strip()
+    if tool_name in CONTENT_TOOLS:
+        # User content (clipboard, OCR, document answers) is never a
+        # status sentence: templates/telemetry scrubbing must not rewrite it.
+        return cleaned
     for pattern, ar_template, en_template in _TEMPLATES:
         match = pattern.match(cleaned)
         if match:
@@ -135,8 +139,6 @@ def localize_tool_text(
                 return template
     if re.search(r"WinError|Traceback|\[Errno|AppData|\\Temp\\|/tmp/", cleaned):
         return _GENERIC_AR[bool(success)] if language == "ar" else _GENERIC_EN[bool(success)]
-    if tool_name in CONTENT_TOOLS:
-        return cleaned
     if language == "ar" and not has_arabic(cleaned):
         # A remaining raw English status sentence must not reach an
         # Arabic user verbatim; keep identifiers out of the reply.

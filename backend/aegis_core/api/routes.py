@@ -691,7 +691,8 @@ async def delete_document(doc_id: str) -> Dict[str, Any]:
     """Deletes an indexed document and its chunks."""
     from aegis_core.memory.document_rag import document_rag_engine
 
-    document_rag_engine.delete_document(doc_id)
+    if not document_rag_engine.delete_document(doc_id):
+        raise HTTPException(status_code=404, detail="Document not found.")
     return {"doc_id": doc_id, "deleted": True}
 
 

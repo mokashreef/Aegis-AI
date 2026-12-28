@@ -283,8 +283,20 @@ class SessionManager:
             with open(self.settings_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
+                # SQLite is the source of truth; settings.json is only a
+                # mirror. Seed keys the DB does not have yet (fresh DB with
+                # an existing file) but never let a stale mirror revert a
+                # newer DB value whose mirror write failed or was skipped.
+                with self.engine.get_connection() as conn:
+                    existing = {
+                        row["key"]
+                        for row in conn.execute(
+                            "SELECT key FROM user_preferences;"
+                        ).fetchall()
+                    }
                 for k, v in data.items():
-                    self.set_preference(k, v, sync_file=False)
+                    if k not in existing:
+                        self.set_preference(k, v, sync_file=False)
                 logger.debug("Loaded user preferences from %s", self.settings_file)
         except Exception as exc:
             logger.warning("Failed reading settings.json: %s", exc)

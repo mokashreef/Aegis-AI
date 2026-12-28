@@ -4,11 +4,25 @@ Provides high-performance, WAL-enabled, transactional local persistence.
 """
 
 import sqlite3
+from datetime import datetime
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Generator, Optional
 from aegis_core.config import settings
 from aegis_core.utils.logger import logger
+
+
+def _convert_timestamp(value: bytes) -> datetime:
+    """Parse SQLite CURRENT_TIMESTAMP text into a datetime.
+
+    Registered explicitly because the default timestamp converter is
+    deprecated since Python 3.12 and scheduled for removal; relying on
+    it would break TIMESTAMP columns on a future Python upgrade.
+    """
+    return datetime.fromisoformat(value.decode("utf-8"))
+
+
+sqlite3.register_converter("timestamp", _convert_timestamp)
 
 
 SCHEMA_SQL = """

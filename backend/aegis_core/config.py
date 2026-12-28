@@ -52,7 +52,20 @@ def _sanitize_no_proxy_env() -> None:
         raw = os.environ.get(key)
         if not raw or ":" not in raw:
             continue
-        kept = [part.strip() for part in raw.split(",") if part.strip() and ":" not in part]
+        kept = []
+        for part in raw.split(","):
+            entry = part.strip()
+            if not entry:
+                continue
+            # A single colon followed by a numeric port is a legal
+            # host:port entry (``localhost:8080``, ``.example.com:443``)
+            # that httpx parses fine; only IPv6 literals (bracketed or
+            # with several colons) crash it, so keep the former.
+            host, sep, port = entry.rpartition(":")
+            if sep and host and ":" not in host and not host.startswith("[") and port.isdigit():
+                kept.append(entry)
+            elif ":" not in entry:
+                kept.append(entry)
         os.environ[key] = ",".join(kept)
 
 

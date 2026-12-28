@@ -2,6 +2,7 @@
 Aegis AI - Session & Conversational Memory Manager.
 """
 
+import copy
 import json
 import uuid
 from typing import Any, Dict, List, Optional
@@ -241,7 +242,10 @@ class SessionManager:
 
     def get_all_preferences(self) -> Dict[str, Any]:
         """Retrieves all user preferences merged with sensible default values."""
-        prefs = dict(DEFAULT_USER_PREFERENCES)
+        # Deep copy: a shallow copy shares the mutable quick_actions
+        # list/dicts with the module defaults, so a caller mutating the
+        # returned prefs would pollute defaults for the whole process.
+        prefs = copy.deepcopy(DEFAULT_USER_PREFERENCES)
         with self.engine.get_connection() as conn:
             cursor = conn.execute("SELECT key, value FROM user_preferences;")
             for row in cursor.fetchall():

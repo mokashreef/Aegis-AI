@@ -661,6 +661,12 @@ def _route_v200(raw: str, low: str) -> Optional[Dict[str, Any]]:
         from aegis_core.automation.reminder_manager import reminder_manager
 
         normalized = raw
+        # Fractional-hour phrases first: rewriting bare «ربع»/«نص» to
+        # 15/30 would turn «ربع ساعة» into «15 ساعة» and the parser
+        # would read a full hour. «15 دقيقة»/«30 دقيقة» keeps the
+        # intended duration.
+        normalized = re.sub(r"\bربع\s+(?:ساعة|ساعه)\b", "15 دقيقة", normalized)
+        normalized = re.sub(r"\b(?:نص|نصف)\s+(?:ساعة|ساعه)\b", "30 دقيقة", normalized)
         for word, digit in (("خمسة", "5"), ("خمس", "5"), ("عشرة", "10"), ("عشر", "10"),
                             ("ربع", "15"), ("نص", "30"), ("دقايق", "دقائق"), ("ثواني", "ثوان")):
             normalized = re.sub(rf"\b{word}\b", digit, normalized)

@@ -31,12 +31,13 @@ class ProcessManager:
                     "memory_mb": mem_mb,
                     "cpu_percent": pinfo.get("cpu_percent", 0.0),
                 })
-                if len(results) >= limit:
-                    break
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
 
-        return sorted(results, key=lambda x: x["memory_mb"], reverse=True)
+        # Sort every match before slicing: stopping collection at
+        # `limit` would only rank whichever processes iterated first.
+        results.sort(key=lambda x: x["memory_mb"], reverse=True)
+        return results[: max(0, limit)]
 
     @staticmethod
     def launch_app(app_name_or_path: str, arguments: Optional[List[str]] = None) -> Dict[str, Any]:

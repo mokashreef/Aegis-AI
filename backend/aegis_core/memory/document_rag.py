@@ -366,11 +366,17 @@ class DocumentRAGEngine:
             for c in chunks
         )
 
-        is_arabic = (
-            language == "ar"
-            or any("\u0600" <= ch <= "\u06ff" for ch in query)
-            or language == "auto"
-        )
+        # "auto" (the default) follows the question's language; an
+        # explicit "ar"/"en" always wins. The previous expression
+        # OR-ed language == "auto" in unconditionally, so every
+        # default request was answered in Arabic even for English
+        # questions.
+        if language == "ar":
+            is_arabic = True
+        elif language == "en":
+            is_arabic = False
+        else:
+            is_arabic = any("\u0600" <= ch <= "\u06ff" for ch in query)
 
         from aegis_core.ai_runtime.base import LLMMessage
         from aegis_core.ai_runtime.router import ai_router

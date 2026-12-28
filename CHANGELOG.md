@@ -11,7 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Docker image now runs as the non-root `aegis` user (#50).
+- Docker image now runs as the non-root `aegis` user (#50), publishes only
+  loopback by default with a documented non-loopback warning (#56), and
+  installs libportaudio2 so the bundled voice stack imports in the
+  container (#59).
+- The `http://127.0.0.1:8420` origin the README tells users to open is
+  allowed by CORS alongside localhost (#60).
 - WebSocket connections from foreign origins are rejected (#28), and document upload filenames are sanitized against path traversal (#29).
 - Plugin entrypoints are contained inside the plugin directory (#43).
 
@@ -22,15 +27,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MCP server answers malformed JSON-RPC input instead of crashing (#33).
 - Pollinations direct fallback URL fully encodes the prompt (#32).
 - String preference types stay intact on memory read-back (#31).
+- Docker healthcheck probes IPv4 explicitly instead of flapping on
+  `localhost` resolving to ::1 first (#59).
 
 ### Changed
 
 - Release pipeline: `latest` container tag is published on releases (#47), package publishing is serialized per release (#25), npm publish is idempotent (#22), linuxdeploy build tools are kept out of release assets (#23), and all five version declarations are verified to agree (#41).
-- Dependabot now watches GitHub Actions, pip, npm, and Cargo (#39).
+- Dependabot now watches GitHub Actions, pip, npm, and Cargo (#39); the
+  Actions group update is merged (#44).
+- Docker build context excludes non-runtime files (#54) and
+  `/app/storage` persists as a volume across container recreation (#55).
+
+### Added
+
+- Tests cover spawn logging and no-window subprocess creation (#57).
 
 ### Documentation
 
-- Security policy lists current supported versions and the reporting channel (#40); releasing docs cover partial publish and the packages workflow (#51); voice stack docs clarify only Piper is optional (#52); legacy Inno packager is marked deprecated (#53); PR template checklist uses commands that exist (#48); README downloads refreshed for v2.3.0 (#24).
+- Security policy lists current supported versions and the reporting channel (#40); releasing docs cover partial publish and the packages workflow (#51); voice stack docs clarify only Piper is optional (#52); legacy Inno packager is marked deprecated (#53); PR template checklist uses commands that exist (#48); README downloads refreshed for v2.3.0 (#24); CI voice step label matches the bundled voice stack (#61).
 
 
 ## [2.3.0] - 2026-12-25

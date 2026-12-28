@@ -122,7 +122,10 @@ async def websocket_chat_endpoint(websocket: WebSocket, session_id: str):
 
             if msg_type == "user_message":
                 prompt = str(data.get("content", "") or "").strip()
-                user_confirmed = bool(data.get("user_confirmed", False))
+                # Only JSON true confirms a restricted action: bool("false")
+                # is True in Python, so truthiness would let a string
+                # silently confirm a sensitive tool execution.
+                user_confirmed = data.get("user_confirmed") is True
                 if not prompt:
                     await send({"type": "error", "message": "الرسالة فارغة. اكتب طلبك أولاً."})
                     continue

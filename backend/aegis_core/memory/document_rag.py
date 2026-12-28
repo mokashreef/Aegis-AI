@@ -115,9 +115,25 @@ class DocumentRAGEngine:
         chunk_size: int = 700,
         overlap: int = 120,
     ) -> List[Dict[str, Any]]:
-        """Splits extracted text into overlapping chunks while preserving page provenance."""
+        """Splits extracted text into overlapping chunks while preserving page provenance.
+
+        Every emitted chunk is at most ``chunk_size`` characters: a
+        paragraph larger than the cap is sliced even when a previous
+        paragraph is buffered, and the retained overlap window is
+        only prepended when it still fits alongside the paragraph.
+        """
+        overlap = max(0, min(overlap, chunk_size - 1))
         chunks = []
         chunk_index = 0
+
+        def emit(content: str, page_num: Any) -> None:
+            nonlocal chunk_index
+            chunks.append({
+                "chunk_index": chunk_index,
+                "page": page_num,
+                "content": content,
+            })
+            chunk_index += 1
 
         for p in pages:
             page_num = p.get("page", 1)
@@ -127,38 +143,32 @@ class DocumentRAGEngine:
             current_chunk = ""
 
             for para in paragraphs:
-                if len(current_chunk) + len(para) + 2 <= chunk_size:
-                    current_chunk = f"{current_chunk}\n\n{para}".strip()
-                else:
+                if len(para) > chunk_size:
+                    # Oversized paragraph: flush what is buffered,
+                    # then slice it with an overlap step.
                     if current_chunk:
-                        chunks.append({
-                            "chunk_index": chunk_index,
-                            "page": page_num,
-                            "content": current_chunk,
-                        })
-                        chunk_index += 1
-                        # Retain overlap window from previous chunk
-                        overlap_text = current_chunk[-overlap:] if len(current_chunk) > overlap else current_chunk
-                        current_chunk = f"{overlap_text}\n\n{para}".strip()
-                    else:
-                        # Paragraph itself is larger than chunk_size
-                        for i in range(0, len(para), chunk_size - overlap):
-                            sub = para[i : i + chunk_size]
-                            chunks.append({
-                                "chunk_index": chunk_index,
-                                "page": page_num,
-                                "content": sub,
-                            })
-                            chunk_index += 1
+                        emit(current_chunk, page_num)
                         current_chunk = ""
+                    step = chunk_size - overlap
+                    for i in range(0, len(para), step):
+                        emit(para[i : i + chunk_size], page_num)
+                    continue
+                if not current_chunk:
+                    current_chunk = para
+                elif len(current_chunk) + len(para) + 2 <= chunk_size:
+                    current_chunk = f"{current_chunk}\n\n{para}"
+                else:
+                    emit(current_chunk, page_num)
+                    overlap_text = (
+                        current_chunk[-overlap:] if overlap and len(current_chunk) > overlap else ""
+                    )
+                    if overlap_text and len(overlap_text) + len(para) + 2 <= chunk_size:
+                        current_chunk = f"{overlap_text}\n\n{para}"
+                    else:
+                        current_chunk = para
 
             if current_chunk:
-                chunks.append({
-                    "chunk_index": chunk_index,
-                    "page": page_num,
-                    "content": current_chunk,
-                })
-                chunk_index += 1
+                emit(current_chunk, page_num)
 
         return chunks
 

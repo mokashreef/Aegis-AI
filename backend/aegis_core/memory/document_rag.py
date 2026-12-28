@@ -451,10 +451,13 @@ class DocumentRAGEngine:
         """Deletes a document and its indexed chunks from SQLite FTS5."""
         self._init_schema()
         with self.db.get_connection() as conn:
-            conn.execute("DELETE FROM local_documents WHERE id = ?;", (doc_id,))
+            cursor = conn.execute(
+                "DELETE FROM local_documents WHERE id = ?;", (doc_id,)
+            )
+            deleted = cursor.rowcount > 0
             conn.execute("DELETE FROM document_chunks WHERE doc_id = ?;", (doc_id,))
             conn.execute("DELETE FROM document_fts WHERE doc_id = ?;", (doc_id,))
-        return True
+        return deleted
 
     def clear_all(self) -> bool:
         """Wipes all documents and chunks for clean state."""

@@ -21,6 +21,31 @@ from aegis_core.voice.wake_word import wake_word_listener
 
 router = APIRouter()
 
+# Upload ceilings. The core listens on loopback, but a runaway or hostile
+# client must not be able to exhaust memory/disk with an unbounded body:
+# audio was read fully into RAM and documents streamed to disk unchecked.
+MAX_AUDIO_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_DOCUMENT_UPLOAD_BYTES = 50 * 1024 * 1024
+_UPLOAD_CHUNK_BYTES = 1024 * 1024
+
+
+async def _read_upload_limited(file: UploadFile, max_bytes: int) -> bytes:
+    """Reads an upload in chunks, raising 413 past ``max_bytes``."""
+    chunks = []
+    total = 0
+    while True:
+        chunk = await file.read(_UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Upload exceeds the {max_bytes // (1024 * 1024)} MB limit.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
 # Register the full automation tool set (idempotent). main.py keeps its own
 # explicit list; this guarantees newer tools (settings/power/memory-era
 # commands) are present in the shared registry regardless of import order.
@@ -280,7 +305,7 @@ async def transcribe_audio(file: UploadFile = File(...)) -> Dict[str, Any]:
     stt_status = stt_engine.get_status()
 
     try:
-        content = await file.read()
+        content = await _read_upload_limited(file, MAX_AUDIO_UPLOAD_BYTES)
         if not content:
             notice_ar = (
                 "ما وصلني صوت من الميكروفون. تأكد إن الميكروفون موصول وإن إذنه مفعّل "
@@ -331,6 +356,8 @@ async def transcribe_audio(file: UploadFile = File(...)) -> Dict[str, Any]:
             "stt_status": fresh["stt_status"],
             "stt_progress_percent": fresh["progress_percent"],
         }
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Audio upload transcription failed: %s", exc)
         error_ar = "تعذر تحويل الصوت إلى نص حالياً. جرّب تسجيلاً أوضح أو اكتب طلبك."
@@ -600,7 +627,6 @@ async def upload_document(
 ) -> Dict[str, Any]:
     """Uploads and indexes a local document into SQLite FTS5 for local RAG."""
     import os
-    import shutil
     from aegis_core.memory.document_rag import document_rag_engine
 
     upload_dir = settings.storage_dir / "cache" / "documents"
@@ -617,8 +643,26 @@ async def upload_document(
         target_path = (upload_dir / filename).resolve()
         if not target_path.is_relative_to(upload_dir.resolve()):
                     raise HTTPException(status_code=400, detail="Invalid upload filename.")
-        with open(target_path, "wb") as f:
-            shutil.copyfileobj(file.file, f)
+        written = 0
+        try:
+            with open(target_path, "wb") as f:
+                while True:
+                    chunk = file.file.read(_UPLOAD_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    if written > MAX_DOCUMENT_UPLOAD_BYTES:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=(
+                                "Upload exceeds the "
+                                f"{MAX_DOCUMENT_UPLOAD_BYTES // (1024 * 1024)} MB limit."
+                            ),
+                        )
+                    f.write(chunk)
+        except HTTPException:
+            target_path.unlink(missing_ok=True)
+            raise
     elif file_path and os.path.exists(file_path):
         target_path = Path(file_path)
         filename = target_path.name

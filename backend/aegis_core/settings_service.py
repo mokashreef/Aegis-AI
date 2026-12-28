@@ -122,9 +122,43 @@ def validate_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
                 )
             cleaned[key] = value.strip()
         elif kind == "quick_actions":
-            if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
-                raise SettingsValidationError("الإجراءات السريعة لازم تكون قائمة عناصر.")
-            cleaned[key] = value
+            if not isinstance(value, list) or len(value) > 20:
+                raise SettingsValidationError("الإجراءات السريعة لازم تكون قائمة بحد أقصى 20 إجراء.")
+            seen_ids = set()
+            actions = []
+            for item in value:
+                if not isinstance(item, dict):
+                    raise SettingsValidationError("كل إجراء سريع لازم يكون عنصراً بمعرّف وعنوان وأمر.")
+                action_id = item.get("id")
+                command = item.get("command")
+                title = item.get("title")
+                title_ar = item.get("title_ar")
+                enabled = item.get("enabled", True)
+                icon = item.get("icon", "app")
+                if (
+                    not isinstance(action_id, str) or not action_id.strip()
+                    or action_id.strip() in seen_ids
+                    or not isinstance(command, str) or not command.strip()
+                    or not (
+                        (isinstance(title, str) and title.strip())
+                        or (isinstance(title_ar, str) and title_ar.strip())
+                    )
+                    or not isinstance(enabled, bool)
+                    or not isinstance(icon, str)
+                ):
+                    raise SettingsValidationError(
+                        "كل إجراء سريع يحتاج معرّفاً فريداً وعنواناً وأمراً نصياً، وenabled لازم تكون true أو false."
+                    )
+                seen_ids.add(action_id.strip())
+                actions.append({
+                    "id": action_id.strip(),
+                    "title": title.strip() if isinstance(title, str) else title_ar.strip(),
+                    "title_ar": title_ar.strip() if isinstance(title_ar, str) else title.strip(),
+                    "command": command.strip(),
+                    "icon": icon.strip() or "app",
+                    "enabled": enabled,
+                })
+            cleaned[key] = actions
     return cleaned
 
 

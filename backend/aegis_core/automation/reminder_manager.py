@@ -100,6 +100,29 @@ class ReminderManager:
                 duration_seconds += round(value * factor)
                 text_clean = text_clean.replace(m_dec.group(0), " ")
 
+        # 0b. Arabic spelled-out numbers («ثلاث ساعات», «خمس دقائق»,
+        # «عشر ثواني») -- common in spoken Arabic, previously parsed
+        # as no duration at all so the reminder silently failed.
+        _ar_numbers = {
+            "ثلاث": 3, "ثلاثة": 3, "أربع": 4, "أربعة": 4, "اربع": 4,
+            "خمس": 5, "خمسة": 5, "ست": 6, "ستة": 6, "سبع": 7,
+            "سبعة": 7, "ثمان": 8, "ثمانية": 8, "تسع": 9, "تسعة": 9,
+            "عشر": 10, "عشرة": 10, "عشرين": 20, "ثلاثين": 30,
+            "أربعين": 40, "اربعين": 40, "خمسين": 50,
+        }
+        _ar_word = "|".join(sorted(_ar_numbers, key=len, reverse=True))
+        for unit_pattern, factor in (
+            (r"ساعات|ساعة|ساعه", 3600),
+            (r"دقائق|دقيقة|دقيقه|دقايق", 60),
+            (r"ثواني|ثوان|ثانية|ثانيه", 1),
+        ):
+            m_word = re.search(
+                rf"\b({_ar_word})\s+(?:{unit_pattern})\b", text_clean
+            )
+            if m_word:
+                duration_seconds += _ar_numbers[m_word.group(1)] * factor
+                text_clean = text_clean.replace(m_word.group(0), " ")
+
         # 1. Compound hour phrases
         if re.search(r"\b(?:ساعة\s*و\s*نصف|ساعة\s*ونص|ساعه\s*ونص|ساعه\s*و\s*نصف)\b", text_clean):
             duration_seconds += 5400

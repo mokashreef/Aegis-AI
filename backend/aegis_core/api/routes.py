@@ -607,17 +607,20 @@ async def analyze_screen_endpoint(req: VisionAnalysisRequest) -> Dict[str, Any]:
 
 @router.get("/vision/latest-screen")
 async def get_latest_screen_capture():
-    """Returns the latest captured screen image."""
-    screen_file = settings.storage_dir / "cache" / "screenshots" / "screen_analysis.jpg"
-    if not screen_file.exists():
-        cache_dir = settings.storage_dir / "cache" / "screenshots"
-        imgs = list(cache_dir.glob("*.jpg")) + list(cache_dir.glob("*.png"))
-        if imgs:
-            screen_file = imgs[0]
-        else:
-            raise HTTPException(status_code=404, detail="No screen captures found.")
+    """Returns the latest captured screen image.
 
-    return FileResponse(str(screen_file), media_type="image/jpeg")
+    "Latest" means newest by modification time across every capture in
+    the screenshots cache; glob order is arbitrary and the fixed
+    screen_analysis.jpg name may hold an older frame than a newer
+    capture beside it.
+    """
+    cache_dir = settings.storage_dir / "cache" / "screenshots"
+    imgs = list(cache_dir.glob("*.jpg")) + list(cache_dir.glob("*.png"))
+    if not imgs:
+        raise HTTPException(status_code=404, detail="No screen captures found.")
+    screen_file = max(imgs, key=lambda path: path.stat().st_mtime)
+    media_type = "image/png" if screen_file.suffix.lower() == ".png" else "image/jpeg"
+    return FileResponse(str(screen_file), media_type=media_type)
 
 
 @router.post("/documents/upload")

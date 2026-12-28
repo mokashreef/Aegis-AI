@@ -173,6 +173,8 @@ class OllamaProvider(LLMProvider):
                         continue
                     try:
                         chunk = json.loads(line)
+                        if chunk.get("error"):
+                            raise RuntimeError(f"Ollama pull error: {chunk['error']}")
                         total = chunk.get("total", 0)
                         completed = chunk.get("completed", 0)
                         percent = round((completed / total) * 100, 1) if total > 0 else 0.0
@@ -236,6 +238,8 @@ class OllamaProvider(LLMProvider):
                         continue
                     try:
                         chunk_json = json.loads(line)
+                        if chunk_json.get("error"):
+                            raise RuntimeError(f"Ollama error: {chunk_json['error']}")
                         msg = chunk_json.get("message", {})
                         delta = msg.get("content", "")
                         tool_calls = msg.get("tool_calls")

@@ -75,7 +75,7 @@ class AIRuntimeRouter:
             active_provider = "ollama"
         elif byok_ok:
             active_provider = "openai_compatible"
-        elif pollinations_ok:
+        elif pollinations_ok and settings.enable_cloud_fallback:
             active_provider = "pollinations_fallback"
         else:
             active_provider = "offline"

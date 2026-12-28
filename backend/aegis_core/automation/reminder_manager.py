@@ -82,6 +82,24 @@ class ReminderManager:
         text_clean = text.strip()
         duration_seconds = 0
 
+        # 0. Decimal number + unit («2.5 hours», «1.5 ساعة», «1.5 minutes»).
+        # Must run before the word/integer rules: otherwise «2.5 hours»
+        # matches the integer tail «5 hours» (5h instead of 2.5h) and
+        # «1.5 ساعة» hits the bare-ساعة word rule (1h, number left in
+        # the title).
+        for unit_pattern, factor in (
+            (r"hours?|hrs?|ساعات|ساعة|ساعه", 3600),
+            (r"minutes?|mins?|min|دقائق|دقيقة|دقيقه|دقايق", 60),
+            (r"seconds?|secs?|sec|ثواني|ثوان|ثانية|ثانيه", 1),
+        ):
+            m_dec = re.search(
+                rf"(\d+)[.٫](\d+)\s*(?:{unit_pattern})", text_clean, re.IGNORECASE
+            )
+            if m_dec:
+                value = float(f"{m_dec.group(1)}.{m_dec.group(2)}")
+                duration_seconds += round(value * factor)
+                text_clean = text_clean.replace(m_dec.group(0), " ")
+
         # 1. Compound hour phrases
         if re.search(r"\b(?:ساعة\s*و\s*نصف|ساعة\s*ونص|ساعه\s*ونص|ساعه\s*و\s*نصف)\b", text_clean):
             duration_seconds += 5400

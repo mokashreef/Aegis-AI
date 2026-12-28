@@ -86,17 +86,26 @@ class SessionManager:
         return msg_id
 
     def get_messages(self, session_id: str, limit: int = 100) -> List[Dict[str, Any]]:
-        """Retrieves messages for a session formatted for LLM context injection."""
+        """Retrieves messages for a session formatted for LLM context injection.
+
+        Returns the *latest* ``limit`` messages in chronological order.
+        Ordering ASC with a LIMIT would pin the context to the first
+        ``limit`` messages forever once a session grows past it.
+        """
         with self.engine.get_connection() as conn:
             cursor = conn.execute(
                 """
                 SELECT id, role, content, model, tool_calls, created_at
-                FROM messages
-                WHERE session_id = ?
-                ORDER BY id ASC
-                LIMIT ?;
+                FROM (
+                    SELECT id, role, content, model, tool_calls, created_at
+                    FROM messages
+                    WHERE session_id = ?
+                    ORDER BY id DESC
+                    LIMIT ?
+                )
+                ORDER BY id ASC;
                 """,
-                (session_id, limit),
+                (session_id, max(1, int(limit))),
             )
             rows = cursor.fetchall()
             messages = []

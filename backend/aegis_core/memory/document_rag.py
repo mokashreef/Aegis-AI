@@ -94,8 +94,15 @@ class DocumentRAGEngine:
                 logger.warning("DOCX extraction failed for %s: %s", filename, exc)
 
         # 3. Plain Text, Markdown, Code, JSON, CSV
-        if not pages:
+        # Binary formats (pdf/docx/doc) must not fall through here:
+        # latin-1 decodes any byte sequence, so a corrupt or scanned
+        # PDF/DOCX would be indexed as binary garbage instead of
+        # being rejected by index_document as unreadable.
+        if not pages and ext not in ("pdf", "docx", "doc"):
             raw_bytes = file_path.read_bytes()
+            if b"\x00" in raw_bytes:
+                logger.warning("Refusing binary-looking text document: %s", filename)
+                return pages
             text = ""
             for enc in ("utf-8", "utf-8-sig", "cp1256", "latin-1"):
                 try:

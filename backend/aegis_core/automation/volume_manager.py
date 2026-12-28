@@ -97,6 +97,14 @@ class VolumeManager:
     def adjust_volume(cls, delta: int) -> Dict[str, Any]:
         """Increases or decreases volume by delta percentage."""
         status = cls.get_status()
+        if not status.get("success"):
+            # get_status reports level 0 on failure, so adjusting from
+            # it would set an absolute level (e.g. "raise by 10" -> 10%)
+            # instead of a relative change. Refuse honestly instead.
+            return {
+                "success": False,
+                "error": status.get("error") or "ما قدرت أقرأ مستوى الصوت الحالي.",
+            }
         current = status.get("level", 50)
         target = current + delta
         return cls.set_volume(target)

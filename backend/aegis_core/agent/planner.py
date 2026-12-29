@@ -673,6 +673,11 @@ class AgentPlanner:
         ]
         for m in history_msgs:
             messages.append(LLMMessage(role=m["role"], content=m["content"]))
+        if incognito:
+            # History is empty by design here; without this the model
+            # receives only the system prompt and answers blind. The
+            # prompt is sent for this request only, never persisted.
+            messages.append(LLMMessage(role="user", content=user_prompt))
 
         # 4. Stream response from AI Runtime, with a first-token deadline.
         timeout = (

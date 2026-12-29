@@ -95,10 +95,10 @@ class WindowsStartupManager:
     @classmethod
     def toggle(cls) -> bool:
         """Toggles Windows startup autostart state."""
+        # Report the actual outcome: enable()/disable() return False
+        # on failure (and always off Windows), and the UI must not
+        # show autostart ON when nothing was registered.
         if cls.is_enabled():
-            cls.disable()
-            return False
-        else:
-            cls.enable()
-            return True
+            return not cls.disable()
+        return cls.enable()
 

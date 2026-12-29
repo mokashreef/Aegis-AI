@@ -136,6 +136,13 @@ def main() -> None:
         try:
             request = json.loads(line)
         except json.JSONDecodeError:
+            # JSON-RPC 2.0: malformed input gets a -32700 Parse Error
+            # with id null; silence would hang the client.
+            sys.stdout.write(json.dumps({
+                "jsonrpc": "2.0", "id": None,
+                "error": {"code": -32700, "message": "Parse error"},
+            }, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
             continue
         response = handle_request(request)
         if response:

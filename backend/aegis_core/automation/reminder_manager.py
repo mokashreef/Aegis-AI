@@ -259,7 +259,8 @@ class ReminderManager:
                     hr += 12
                 elif ampm in ["ظهراً", "ظهرا"] and hr < 12:
                     hr += 12
-                elif ampm in ["صباحاً", "صباحا"] and hr == 12:
+                elif ampm in ["صباحاً", "صباحا", "بالليل"] and hr == 12:
+                    # 12 بالليل is midnight (00:00), not noon.
                     hr = 0
                 elif not ampm and hr <= 11 and hr < now.hour:
                     hr += 12
@@ -304,7 +305,7 @@ class ReminderManager:
                 else:
                     if ampm in ["مساءً", "مساء", "عصراً", "عصرا", "بالليل", "ظهراً", "ظهرا"] and hr < 12:
                         hr += 12
-                    elif ampm in ["صباحاً", "صباحا"] and hr == 12:
+                    elif ampm in ["صباحاً", "صباحا", "بالليل"] and hr == 12:
                         hr = 0
                     target_dt = _target(hr, minute)
 

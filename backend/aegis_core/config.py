@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 from typing import List
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -177,6 +177,18 @@ class Settings(BaseSettings):
     )
     wake_word_model: str = Field(default="hey_jarvis", description="Acoustic keyword model name")
     wake_word_threshold: float = Field(default=0.55, description="Confidence threshold [0.0 - 1.0]")
+
+    @model_validator(mode="after")
+    def _derive_storage_paths(self):
+        # db_path/logs_dir defaults come from the module-global
+        # STORAGE_DIR; if storage_dir itself was customised (.env or
+        # constructor) they must follow it, or data splits silently
+        # across two folders. Explicit values always win.
+        if "db_path" not in self.model_fields_set:
+            self.db_path = self.storage_dir / "aegis.db"
+        if "logs_dir" not in self.model_fields_set:
+            self.logs_dir = self.storage_dir / "logs"
+        return self
 
     def ensure_directories(self) -> None:
         """Create necessary persistent storage and log directories."""

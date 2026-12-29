@@ -20,7 +20,11 @@ class ProcessManager:
         for proc in psutil.process_iter(["pid", "name", "memory_info", "cpu_percent"]):
             try:
                 pinfo = proc.info
-                name = pinfo.get("name", "")
+                # psutil can report name=None (key present, value
+                # None); .get's default does not cover that, and
+                # name.lower() then crashed the whole listing.
+                # terminate_process already guards with `or ""`.
+                name = pinfo.get("name") or ""
                 if filter_name and filter_name.lower() not in name.lower():
                     continue
 

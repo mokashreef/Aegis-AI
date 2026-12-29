@@ -161,8 +161,10 @@ class PollinationsProvider(LLMProvider):
                     async for line in response.aiter_lines():
                         if not line:
                             continue
-                        if line.startswith("data: "):
-                            line_data = line[6:].strip()
+                        # SSE: the space after "data:" is optional;
+                        # "data:{...}" must parse, not stream raw.
+                        if line.startswith("data:"):
+                            line_data = line[5:].strip()
                             if line_data == "[DONE]":
                                 break
                             try:

@@ -248,12 +248,19 @@ class VisualMemoryStore:
 
     def recall(self, query: str = "", limit: int = 5) -> List[Dict[str, Any]]:
         query = str(query or "").strip()
+        # LIMIT -1 means "no limit" in SQLite; keep recall bounded.
+        limit = max(1, min(int(limit), 50))
         with self._connect() as conn:
             if query:
-                like = f"%{query}%"
+                # Escape LIKE wildcards: a query of "%" must search
+                # for a literal percent, not return every summary.
+                escaped = (query.replace("\\", "\\\\")
+                           .replace("%", "\\%").replace("_", "\\_"))
+                like = f"%{escaped}%"
                 rows = conn.execute(
-                    "SELECT * FROM visual_memory WHERE title LIKE ? OR summary LIKE ? "
-                    "OR lines LIKE ? ORDER BY id DESC LIMIT ?",
+                    "SELECT * FROM visual_memory WHERE title LIKE ? ESCAPE '\\' "
+                    "OR summary LIKE ? ESCAPE '\\' "
+                    "OR lines LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?",
                     (like, like, like, int(limit)),
                 ).fetchall()
             else:

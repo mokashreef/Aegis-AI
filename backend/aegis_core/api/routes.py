@@ -428,7 +428,11 @@ async def update_wakeword_config(req: Dict[str, Any]) -> Dict[str, Any]:
     if req.get("confidence_threshold") is not None:
         updates["wake_word_threshold"] = req["confidence_threshold"]
     if req.get("enabled") is not None:
-        updates["wake_word_enabled"] = bool(req["enabled"])
+        # No bool() coercion: bool("false") is True, so a client
+        # sending enabled="false" would turn the mic listener ON.
+        # validate_settings requires a real boolean and rejects
+        # anything else with HTTP 400 below.
+        updates["wake_word_enabled"] = req["enabled"]
     if updates:
         try:
             update_settings(updates)

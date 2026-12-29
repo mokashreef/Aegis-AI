@@ -373,9 +373,24 @@ class DocumentRAGEngine:
                     "sources": [],
                     "chunks_retrieved": 0,
                 }
-            # Use the first document's introductory chunks
-            first_doc = all_docs[0]
-            chunks = self.query_chunks(query="", doc_id=first_doc["id"], top_k=3)
+            if doc_id:
+                # The user named a document: never answer from a
+                # different file, but a question with no FTS match
+                # (e.g. Arabic question, English document) can still
+                # be answered from that same document's intro chunks.
+                chunks = self.query_chunks(query="", doc_id=doc_id, top_k=3)
+                if not chunks:
+                    return {
+                        "success": False,
+                        "answer": "ما لقيت محتوى مطابق بسؤالك داخل المستند المحدد.",
+                        "sources": [],
+                        "chunks_retrieved": 0,
+                    }
+            else:
+                # No document named: use the latest document's
+                # intro chunks (list_documents is newest first).
+                first_doc = all_docs[0]
+                chunks = self.query_chunks(query="", doc_id=first_doc["id"], top_k=3)
 
         doc_name = chunks[0].get("filename") if chunks else "المستند"
         excerpts_text = "\n\n".join(

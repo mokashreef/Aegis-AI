@@ -127,19 +127,32 @@ class SessionManager:
         """Full-text substring search over stored messages (newest first).
 
         Uses LIKE with escaped wildcards so Arabic and Latin text are
-        matched literally; an empty query returns no results rather than
-        dumping the whole memory.
+        matched literally; an empty query returns the most recent
+        messages (the memory panel opens on latest).
         """
+        # Clamp once for both branches: SQLite LIMIT -1 means
+        # "unlimited", so an unclamped negative limit dumped the
+        # whole memory, and a huge limit bypassed the 200 cap.
+        limit = max(1, min(int(limit), 200))
         q = (query or "").strip()
         if not q:
             # Empty query = most recent memory (panel opens on latest).
             with self.engine.get_connection() as conn:
                 rows = conn.execute(
                     "SELECT id, session_id, role, content, created_at FROM messages "
-                    "ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
-            return [dict(r) for r in rows]
-        if not q:
-            return []
+                    "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            # Serialize like the search branch: dict(row) leaves
+            # created_at as a datetime, which json.dumps rejects.
+            return [
+                {
+                    "id": row["id"],
+                    "session_id": row["session_id"],
+                    "role": row["role"],
+                    "content": row["content"],
+                    "created_at": str(row["created_at"]),
+                }
+                for row in rows
+            ]
         escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         with self.engine.get_connection() as conn:
             cursor = conn.execute(
@@ -150,7 +163,7 @@ class SessionManager:
                 ORDER BY id DESC
                 LIMIT ?;
                 """,
-                (f"%{escaped}%", max(1, min(limit, 200))),
+                (f"%{escaped}%", limit),
             )
             return [
                 {

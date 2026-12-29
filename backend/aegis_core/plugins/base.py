@@ -5,7 +5,7 @@ Aegis AI - Dynamic Plugin & Tool Specification.
 from abc import ABC, abstractmethod
 from enum import Enum
 from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class RiskLevel(str, Enum):
@@ -39,7 +39,10 @@ class BaseTool(ABC):
     name: str
     description: str
     risk_level: RiskLevel = RiskLevel.READ_ONLY
-    parameters_schema: Dict[str, Any] = Field(default_factory=dict)
+    # Plain dict default: BaseTool is an ABC, not a pydantic model,
+    # so Field(default_factory=dict) was never processed and the
+    # "schema" stayed a FieldInfo object (not JSON-serializable).
+    parameters_schema: Dict[str, Any] = {}
 
     @abstractmethod
     async def execute(self, **kwargs: Any) -> ToolResult:
@@ -53,7 +56,8 @@ class BaseTool(ABC):
             "function": {
                 "name": self.name,
                 "description": self.description,
-                "parameters": self.parameters_schema,
+                # Copy so callers cannot mutate the class-level default.
+                "parameters": dict(self.parameters_schema),
             },
         }
 

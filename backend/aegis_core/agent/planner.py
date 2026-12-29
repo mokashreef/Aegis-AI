@@ -19,6 +19,7 @@ closes the provider stream; the WebSocket layer then sends {"type":"cancelled"}.
 """
 
 import asyncio
+import inspect
 import json
 import time
 from typing import Any, AsyncGenerator, Callable, Dict, List, Optional
@@ -601,19 +602,25 @@ class AgentPlanner:
             if on_step_event:
                 await on_step_event("tool_start", {"tool_name": tool_name, "arguments": tool_args})
 
+            # Decide language-kwarg compatibility from the signature
+            # BEFORE executing: retrying after a TypeError re-runs the
+            # tool when the TypeError came from inside the tool (or
+            # after it already acted), executing non-idempotent
+            # actions twice. Call exactly once.
+            execute_kwargs: Dict[str, Any] = {
+                "tool_name": tool_name,
+                "arguments": tool_args,
+                "user_confirmed": user_confirmed,
+            }
             try:
-                tool_res = await self.registry.execute_tool(
-                    tool_name=tool_name,
-                    arguments=tool_args,
-                    user_confirmed=user_confirmed,
-                    language=language,
-                )
-            except TypeError:
-                tool_res = await self.registry.execute_tool(
-                    tool_name=tool_name,
-                    arguments=tool_args,
-                    user_confirmed=user_confirmed,
-                )
+                params = inspect.signature(self.registry.execute_tool).parameters
+            except (TypeError, ValueError):
+                params = {}
+            if "language" in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            ):
+                execute_kwargs["language"] = language
+            tool_res = await self.registry.execute_tool(**execute_kwargs)
 
             # Registry-level gate (e.g. risk known only to the registry):
             # surface it as confirmation_required, do not fake a result.

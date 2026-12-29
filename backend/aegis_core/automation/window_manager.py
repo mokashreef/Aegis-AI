@@ -117,11 +117,19 @@ class WindowManager:
     @classmethod
     def focus_window_by_title(cls, title_query: str) -> Dict[str, Any]:
         """Finds and focuses the best matching open application window."""
+        clean_query = (title_query or "").lower().strip()
+        if not clean_query:
+            # "" is a substring of every title, so an empty query
+            # scored 90 against the first window and focused it.
+            return {
+                "success": False,
+                "error": "ما حددت اسم النافذة اللي بدك أركّز عليها.",
+            }
+
         windows = cls.list_windows()
         if not windows:
             return {"success": False, "error": "ما في نوافذ تطبيقات مفتوحة."}
 
-        clean_query = title_query.lower().strip()
         best_match: Optional[Dict[str, Any]] = None
         best_score = 0.0
 

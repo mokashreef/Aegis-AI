@@ -323,9 +323,10 @@ def create_app() -> FastAPI:
         screen_ok = False
         screen_latency_ms = 0.0
         try:
-            img = screen_capture.capture_fullscreen()
+            img = screen_capture.capture(target="full")
             screen_latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
-            screen_ok = img is not None
+            # capture() returns a dict; a failure dict is not None.
+            screen_ok = bool(img and img.get("success"))
         except Exception:
             screen_ok = False
 

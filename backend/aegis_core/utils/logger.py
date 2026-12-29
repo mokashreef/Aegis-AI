@@ -17,6 +17,29 @@ def setup_logger(
     """Configures and returns a thread-safe, structured logger."""
     log_instance = logging.getLogger(name)
     if log_instance.handlers:
+        # Already configured (the app logger is created at import
+        # with console only): a later log_dir request must still add
+        # the file handler instead of being silently ignored.
+        log_instance.setLevel(logging.DEBUG if debug else logging.INFO)
+        if log_dir is not None:
+            log_dir.mkdir(parents=True, exist_ok=True)
+            file_path = log_dir / "aegis.log"
+            already = any(
+                isinstance(h, RotatingFileHandler)
+                and Path(h.baseFilename) == file_path.resolve()
+                for h in log_instance.handlers
+            )
+            if not already:
+                fmt = logging.Formatter(
+                    fmt="%(asctime)s [%(levelname)s] [%(name)s:%(lineno)d] - %(message)s",
+                    datefmt="%Y-%m-%d %H:%M:%S",
+                )
+                fh = RotatingFileHandler(
+                    filename=str(file_path), maxBytes=10 * 1024 * 1024,
+                    backupCount=5, encoding="utf-8")
+                fh.setLevel(logging.DEBUG)
+                fh.setFormatter(fmt)
+                log_instance.addHandler(fh)
         return log_instance
 
     log_instance.setLevel(logging.DEBUG if debug else logging.INFO)

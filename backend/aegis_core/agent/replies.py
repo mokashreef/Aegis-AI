@@ -155,6 +155,9 @@ def deterministic_reply(text: str, language: str = "ar"):
     import datetime as _dt
     raw = " ".join(str(text or "").strip().split())
     low = re.sub(r"^(?:hello|hi|hey)[\s,]*", "", raw.lower()).strip(" ؟?!.،")
+    # Unstripped copy: a bare "hello" must still match the greeting
+    # branch below, which `low` (greeting already removed) cannot.
+    greet = raw.lower().strip(" ؟?!.،")
     ar = re.sub(r"^(?:مرحبا|هلا|اهلا|أهلا|السلام عليكم|يا ايجيس|يا aegis|aegis)[\s،,]*", "", raw, flags=re.I).strip(" ؟?!.،")
     now = _dt.datetime.now()
     if re.fullmatch(r"(?:شو|ايش|ما|ماذا|ايه|إيه)?\s*(?:هو\s+)?(?:اسمك|اسمك\s+ايه)|مين\s+(?:انت|إنت|أنت)|من\s+(?:انت|أنت|إنت)|عرّ?ف\s+(?:عن\s+)?(?:نفسك|حالك)", ar) or \
@@ -170,8 +173,8 @@ def deterministic_reply(text: str, language: str = "ar"):
        re.fullmatch(r"(?:what time is it|what(?:'s| is) the time|current time)", low):
         t = now.strftime("%I:%M %p").lstrip("0")
         return f"الساعة الآن {t}." if language=="ar" else f"It's {t} now."
-    if re.fullmatch(r"(?:مرحبا|هلا|اهلا|أهلا|السلام عليكم|صباح الخير|مساء الخير|هاي|hello|hi|hey)", low):
+    if re.fullmatch(r"(?:مرحبا|هلا|اهلا|أهلا|السلام عليكم|صباح الخير|مساء الخير|هاي|hello|hi|hey)", greet):
         return "أهلاً فيك! كيف بقدر أساعدك اليوم؟" if language=="ar" else "Hello! How can I help you today?"
-    if re.fullmatch(r"(?:شكرا|شكراً|يسلمو|thank you|thanks)", low):
+    if re.fullmatch(r"(?:شكرا|شكراً|يسلمو|thank you|thanks)", greet):
         return "العفو، بأي وقت." if language=="ar" else "You're welcome, anytime."
     return None

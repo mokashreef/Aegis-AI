@@ -12,6 +12,10 @@ def get_system_telemetry() -> Dict[str, Any]:
     """Collects comprehensive local Windows hardware and environment metrics."""
     mem = psutil.virtual_memory()
     disk = psutil.disk_usage("/")
+    try:
+        batt = psutil.sensors_battery()
+    except Exception:
+        batt = None
 
     telemetry = {
         "os": {
@@ -36,6 +40,9 @@ def get_system_telemetry() -> Dict[str, Any]:
             "available_bytes": mem.available,
             "used_bytes": mem.used,
             "percent_used": mem.percent,
+            # The telemetry tool reads usage_percent; without it
+            # the spoken RAM answer silently omitted memory.
+            "usage_percent": mem.percent,
             "total_gb": round(mem.total / (1024**3), 2),
             "available_gb": round(mem.available / (1024**3), 2),
         },
@@ -44,6 +51,11 @@ def get_system_telemetry() -> Dict[str, Any]:
             "free_gb": round(disk.free / (1024**3), 2),
             "percent_used": disk.percent,
         },
+        # None on desktops without a battery; the tool checks truthiness.
+        "battery": (
+            {"percent": batt.percent, "power_plugged": batt.power_plugged}
+            if batt is not None else None
+        ),
     }
     return telemetry
 

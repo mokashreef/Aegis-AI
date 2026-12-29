@@ -239,7 +239,13 @@ class AppFinder:
             common = q_tokens.intersection(c_tokens)
             if common:
                 overlap_ratio = len(common) / max(len(q_tokens), len(c_tokens))
-                return 75.0 + overlap_ratio * 15.0
+                if common == q_tokens:
+                    # Every query token matched (word-order variant).
+                    return 75.0 + overlap_ratio * 15.0
+                # Partial overlap only ("google chrome" vs Google
+                # Drive): hint-level score, never enough to launch a
+                # sibling app the user did not ask for.
+                return 40.0 + overlap_ratio * 15.0
 
         # 5. Levenshtein / SequenceMatcher ratio
         seq_ratio = SequenceMatcher(None, q, c).ratio()

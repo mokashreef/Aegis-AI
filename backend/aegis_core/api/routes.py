@@ -248,6 +248,20 @@ async def post_chat(req: ChatRequest) -> Dict[str, Any]:
     ):
         if event.get("type") == "token":
             chunks.append(event.get("delta", ""))
+        elif event.get("type") == "confirmation_required":
+            # A restricted tool was NOT executed and is waiting for
+            # explicit confirmation. Swallowing this event returned
+            # empty content, so REST clients could neither tell the
+            # user nor re-send with user_confirmed=true.
+            return {
+                "session_id": session_id,
+                "content": event.get("message_ar") or event.get("message_en", ""),
+                "confirmation_required": True,
+                "tool_name": event.get("tool_name"),
+                "arguments": event.get("arguments", {}),
+                "message_ar": event.get("message_ar"),
+                "message_en": event.get("message_en"),
+            }
         elif event.get("type") == "stream_end":
             return {
                 "session_id": session_id,

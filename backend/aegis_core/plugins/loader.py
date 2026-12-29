@@ -204,6 +204,9 @@ class PluginLoader:
             logger.debug("No manifest found in %s, skipping.", dir_path)
             return False
 
+        # (tool name, previous registry instance) for every tool this
+        # load registers, so a mid-load failure can roll back exactly.
+        registered: List[Any] = []
         try:
             with open(manifest_file, "r", encoding="utf-8") as mf:
                 content = mf.read()
@@ -289,6 +292,9 @@ class PluginLoader:
                     logger.error("Handler in %s is neither a callable nor a BaseTool subclass", py_file)
                     continue
 
+                registered.append(
+                    (tool_instance.name, plugin_registry.get(tool_instance.name))
+                )
                 plugin_registry.register(tool_instance)
                 registered_tools.append(tool_instance.name)
 
@@ -302,6 +308,13 @@ class PluginLoader:
             return True
 
         except Exception as exc:
+            # Roll back tools registered before the failure: without this
+            # a plugin reported as failed keeps live tools that
+            # unload_plugin cannot remove (it was never recorded loaded).
+            for tool_name, previous in reversed(registered):
+                plugin_registry.unregister(tool_name)
+                if previous is not None:
+                    plugin_registry.register(previous)
             logger.error("Failed loading plugin from %s: %s", dir_path, exc, exc_info=True)
             return False
 

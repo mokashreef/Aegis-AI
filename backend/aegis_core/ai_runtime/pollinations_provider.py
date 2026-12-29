@@ -169,7 +169,29 @@ class PollinationsProvider(LLMProvider):
                                 break
                             try:
                                 data_obj = json.loads(line_data)
-                                choices = data_obj.get("choices", [])
+                                # An SSE error frame ({"status":503,
+                                # "success":false,"error":{...}}) has no
+                                # choices; without this check the stream
+                                # ended silently with an empty reply.
+                                # Match the plain-line/direct branches.
+                                if isinstance(data_obj, dict) and (
+                                    data_obj.get("error")
+                                    or data_obj.get("success") is False
+                                ):
+                                    from aegis_core.ai_runtime.ollama_provider import OllamaProvider
+
+                                    OllamaProvider().ensure_server_started()
+                                    yield LLMChunk(
+                                        delta=_busy_message(messages),
+                                        finish_reason="stop",
+                                        provider=self.name,
+                                        model=target_model,
+                                    )
+                                    return
+                                choices = (
+                                    data_obj.get("choices", [])
+                                    if isinstance(data_obj, dict) else []
+                                )
                                 if choices:
                                     delta = choices[0].get("delta", {}).get("content", "")
                                     if delta:

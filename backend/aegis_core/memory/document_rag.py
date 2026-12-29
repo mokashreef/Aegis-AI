@@ -373,7 +373,16 @@ class DocumentRAGEngine:
                     "sources": [],
                     "chunks_retrieved": 0,
                 }
-            # Use the first document's introductory chunks
+            if doc_id:
+                # The user named a document: answering from a
+                # different file with citations would be a silent lie.
+                return {
+                    "success": False,
+                    "answer": "ما لقيت محتوى مطابق بسؤالك داخل المستند المحدد.",
+                    "sources": [],
+                    "chunks_retrieved": 0,
+                }
+            # No document named: use the first document's intro chunks
             first_doc = all_docs[0]
             chunks = self.query_chunks(query="", doc_id=first_doc["id"], top_k=3)
 

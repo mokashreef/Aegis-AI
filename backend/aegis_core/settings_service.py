@@ -11,6 +11,7 @@ so e.g. wake word enabled-but-microphone-denied is reported honestly.
 
 import re
 import sys
+from urllib.parse import urlparse
 from typing import Any, Dict, List, Tuple
 
 from aegis_core.memory.session_manager import session_manager
@@ -76,12 +77,22 @@ def validate_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
                 raise SettingsValidationError(f"إعداد «{key}» لازم يكون نصاً غير فارغ.")
             cleaned[key] = value.strip()
         elif kind == "favorite_sites":
-            if not isinstance(value, dict) or not all(
-                isinstance(k, str) and isinstance(v, str) and v.startswith(("http://", "https://"))
-                for k, v in value.items()
-            ):
+            if not isinstance(value, dict):
                 raise SettingsValidationError("المواقع المفضلة لازم تكون أسماء وروابط كاملة تبدأ بـ https://.")
-            cleaned[key] = {k.strip(): v.strip() for k, v in value.items() if k.strip()}
+            sites: Dict[str, str] = {}
+            for k, v in value.items():
+                name = k.strip() if isinstance(k, str) else ""
+                url = v.strip() if isinstance(v, str) else ""
+                parsed = urlparse(url)
+                # A bare scheme ("https://") or a host with spaces
+                # would only fail later, when the user opens it.
+                if (not name or parsed.scheme not in ("http", "https")
+                        or not parsed.netloc or any(c.isspace() for c in url)):
+                    raise SettingsValidationError("المواقع المفضلة لازم تكون أسماء وروابط كاملة تبدأ بـ https://.")
+                if name in sites:
+                    raise SettingsValidationError(f"اسم الموقع المفضل «{name}» مكرر.")
+                sites[name] = url
+            cleaned[key] = sites
         elif kind == "rate":
             if isinstance(value, str) and re.fullmatch(r"\d{1,3}%", value.strip()):
                 value = "+" + value.strip()

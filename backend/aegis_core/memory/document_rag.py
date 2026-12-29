@@ -84,9 +84,21 @@ class DocumentRAGEngine:
                 ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
                 paragraphs = []
                 for p in tree.iterfind(".//w:p", ns):
-                    texts = [node.text for node in p.iterfind(".//w:t", ns) if node.text]
-                    if texts:
-                        paragraphs.append("".join(texts))
+                    # Walk in document order: w:tab/w:br/w:cr are
+                    # separators, dropping them glues words together
+                    # ("AlphaBetaGamma") and breaks search/citations.
+                    parts = []
+                    for node in p.iter():
+                        local = node.tag.rsplit("}", 1)[-1]
+                        if local == "t" and node.text:
+                            parts.append(node.text)
+                        elif local == "tab":
+                            parts.append(" ")
+                        elif local in ("br", "cr"):
+                            parts.append("\n")
+                    text = "".join(parts).strip()
+                    if text:
+                        paragraphs.append(text)
                 full_text = "\n\n".join(paragraphs).strip()
                 if full_text:
                     pages.append({"page": 1, "text": full_text})

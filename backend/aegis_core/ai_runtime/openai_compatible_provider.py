@@ -157,6 +157,16 @@ class OpenAICompatibleProvider(LLMProvider):
                         data_obj = json.loads(data_str)
                     except json.JSONDecodeError:
                         continue
+                    if isinstance(data_obj, dict) and data_obj.get("error"):
+                        # Error streamed inside a 200: raise so the
+                        # router falls back instead of returning an
+                        # empty reply with no reason.
+                        err = data_obj["error"]
+                        msg = err.get("message") if isinstance(err, dict) else str(err)
+                        raise RuntimeError(
+                            f"OpenAI-compatible provider error: {str(msg)[:300]}")
+                    if not isinstance(data_obj, dict):
+                        continue
                     choices = data_obj.get("choices") or []
                     if not choices:
                         continue

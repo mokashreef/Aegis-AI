@@ -105,12 +105,12 @@ def persona_prompt(name: str) -> str:
 # --- command parsing -------------------------------------------------
 
 _INCOGNITO_ON = re.compile(
-    r"^(?:فعّ?ل|شغّ?ل|ابدأ|ابدا)\s+(?:وضع\s+)?(?:التخفي|التصفح الخفي|incognito)"
+    r"^(?:فعّ?ل|شغّ?ل|ابدأ|ابدا)\s+(?:وضع\s+)?(?:التخفي|التصفح الخفي|incognito)(?!\w)"
     r"|^(?:turn on|enable|start)\s+incognito(?:\s+mode)?$",
     re.IGNORECASE,
 )
 _INCOGNITO_OFF = re.compile(
-    r"^(?:أوقف|اوقف|طفّ?ي|عطّ?ل|أنهِ|انهي)\s+(?:وضع\s+)?(?:التخفي|التصفح الخفي|incognito)"
+    r"^(?:أوقف|اوقف|طفّ?ي|عطّ?ل|أنهِ|انهي)\s+(?:وضع\s+)?(?:التخفي|التصفح الخفي|incognito)(?!\w)"
     r"|^(?:turn off|disable|stop)\s+incognito(?:\s+mode)?$",
     re.IGNORECASE,
 )

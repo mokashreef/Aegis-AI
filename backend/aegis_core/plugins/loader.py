@@ -158,6 +158,9 @@ class PluginLoader:
     def __init__(self, plugins_dir: Optional[Path] = None):
         self.plugins_dir = plugins_dir or (STORAGE_DIR / "plugins")
         self._loaded_plugins: Dict[str, Dict[str, Any]] = {}
+        # plugin_id -> {tool_name: instance} this loader registered, so a
+        # reload/unload only ever removes its own instances.
+        self._loaded_tool_instances: Dict[str, Dict[str, BaseTool]] = {}
 
     def ensure_plugins_directory(self) -> Path:
         """Ensures the storage/plugins directory exists."""
@@ -215,6 +218,7 @@ class PluginLoader:
             manifest = PluginManifest(**data)
             plugin_id = manifest.name
             registered_tools: List[str] = []
+            new_instances: Dict[str, BaseTool] = {}
 
             # Validate every entrypoint before executing any plugin code.
             # The entrypoint file must live inside the plugin directory:
@@ -297,6 +301,20 @@ class PluginLoader:
                 )
                 plugin_registry.register(tool_instance)
                 registered_tools.append(tool_instance.name)
+                new_instances[tool_instance.name] = tool_instance
+
+            # Successful reload replaces the previous version: tools the
+            # old manifest registered but the new one renamed/removed
+            # must not stay live (and un-unloadable) in the registry.
+            for stale_name, stale_instance in (
+                self._loaded_tool_instances.get(plugin_id, {}).items()
+            ):
+                if (
+                    stale_name not in new_instances
+                    and plugin_registry.get(stale_name) is stale_instance
+                ):
+                    plugin_registry.unregister(stale_name)
+            self._loaded_tool_instances[plugin_id] = new_instances
 
             self._loaded_plugins[plugin_id] = {
                 "manifest": manifest.model_dump(),
@@ -324,8 +342,13 @@ class PluginLoader:
             return False
 
         plugin_info = self._loaded_plugins.pop(plugin_name)
+        instances = self._loaded_tool_instances.pop(plugin_name, {})
         for tool_name in plugin_info.get("tools", []):
-            plugin_registry.unregister(tool_name)
+            instance = instances.get(tool_name)
+            # Only remove our own instance: another plugin may have
+            # overwritten this name since we registered it.
+            if instance is None or plugin_registry.get(tool_name) is instance:
+                plugin_registry.unregister(tool_name)
 
         logger.info("Unloaded plugin '%s'", plugin_name)
         return True

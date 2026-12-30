@@ -78,23 +78,37 @@ class ScreenOCREngine:
         img: Optional[Image.Image] = None
         capture_meta: Dict[str, Any] = {}
 
-        if image_or_path is None:
-            # Capture live desktop
-            cap_res = screen_capture.capture()
-            if not cap_res.get("success") or not cap_res.get("path"):
-                return {
-                    "success": False,
-                    "text": "",
-                    "lines": [],
-                    "error": cap_res.get("message") or "تعذر التقاط صورة الشاشة.",
-                    "latency_ms": 0.0,
-                }
-            capture_meta = cap_res
-            img = Image.open(cap_res["path"])
-        elif isinstance(image_or_path, (str, Path)):
-            img = Image.open(image_or_path)
-        elif isinstance(image_or_path, Image.Image):
-            img = image_or_path
+        try:
+            if image_or_path is None:
+                # Capture live desktop
+                cap_res = screen_capture.capture()
+                if not cap_res.get("success") or not cap_res.get("path"):
+                    return {
+                        "success": False,
+                        "text": "",
+                        "lines": [],
+                        "error": cap_res.get("message") or "تعذر التقاط صورة الشاشة.",
+                        "latency_ms": 0.0,
+                    }
+                capture_meta = cap_res
+                img = Image.open(cap_res["path"])
+            elif isinstance(image_or_path, (str, Path)):
+                img = Image.open(image_or_path)
+            elif isinstance(image_or_path, Image.Image):
+                img = image_or_path
+            if img is not None:
+                # Image.open is lazy: force decoding now so a corrupt or
+                # truncated file fails here, not inside the OCR engine.
+                img.load()
+        except Exception as exc:
+            logger.debug("OCR image could not be opened: %s", exc)
+            return {
+                "success": False,
+                "text": "",
+                "lines": [],
+                "error": "ما قدرت أفتح الصورة لقراءة النص منها؛ تأكد إنها موجودة وصيغتها صالحة.",
+                "latency_ms": round((time.perf_counter() - start_time) * 1000, 2),
+            }
 
         if img is None:
             return {

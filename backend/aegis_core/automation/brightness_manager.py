@@ -43,10 +43,21 @@ class BrightnessManager:
 
         return {"success": True, "brightness": cls._last_known_brightness, "simulated": True}
 
+    @staticmethod
+    def _is_valid_number(value: Any) -> bool:
+        return (
+            not isinstance(value, bool)
+            and isinstance(value, (int, float))
+            and value == value  # NaN
+            and value not in (float("inf"), float("-inf"))
+        )
+
     @classmethod
     def set_brightness(cls, percentage: int) -> Dict[str, Any]:
         """Sets display brightness to a target percentage (0-100%)."""
-        clamped = max(0, min(100, percentage))
+        if not cls._is_valid_number(percentage):
+            return {"success": False, "error": "سطوع الشاشة لازم يكون رقماً بين 0 و100."}
+        clamped = max(0, min(100, int(round(percentage))))
         cls._last_known_brightness = clamped
 
         if os.name != "nt":
@@ -90,6 +101,8 @@ class BrightnessManager:
     @classmethod
     def adjust_brightness(cls, delta: int) -> Dict[str, Any]:
         """Increases or decreases display brightness by delta."""
+        if not cls._is_valid_number(delta):
+            return {"success": False, "error": "تغيير السطوع لازم يكون رقماً."}
         res = cls.get_brightness()
         curr = res.get("brightness", cls._last_known_brightness)
         target = curr + delta

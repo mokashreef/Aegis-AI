@@ -67,22 +67,39 @@ PERSONAS: Dict[str, Dict[str, str]] = {
 }
 
 _PERSONA_ALIASES = {
-    "مساعد": "assistant", "عام": "assistant", "assistant": "assistant",
-    "معلم": "teacher", "معلّم": "teacher", "teacher": "teacher",
-    "مبرمج": "developer", "مطور": "developer", "developer": "developer",
-    "كاتب": "writer", "writer": "writer",
-    "محلل": "analyst", "محلّل": "analyst", "analyst": "analyst",
+    "مساعد": "assistant", "مساعدة": "assistant", "عام": "assistant",
+    "assistant": "assistant",
+    "معلم": "teacher", "معلمة": "teacher", "teacher": "teacher",
+    "مبرمج": "developer", "مبرمجة": "developer",
+    "مطور": "developer", "مطورة": "developer", "developer": "developer",
+    "كاتب": "writer", "كاتبة": "writer", "writer": "writer",
+    "محلل": "analyst", "محللة": "analyst", "analyst": "analyst",
 }
 
 
-def persona_prompt(name: str) -> str:
-    persona = PERSONAS.get(str(name or "assistant"), PERSONAS["assistant"])
-    return persona["prompt"]
+def _persona_key(text: str) -> str:
+    # Shadda/diacritics/tatweel and ة/ه spelling must not matter:
+    # «مطوّر» and «معلّمة» are the same personas as «مطور»/«معلمة».
+    key = " ".join(str(text or "").strip().lower().split())
+    return re.sub(r"[ً-ٰٟـ]", "", key).replace("ة", "ه")
+
+
+_NORMALIZED_ALIASES = {_persona_key(k): v for k, v in _PERSONA_ALIASES.items()}
 
 
 def resolve_persona(text: str) -> Optional[str]:
-    key = " ".join(str(text or "").strip().lower().split())
-    return _PERSONA_ALIASES.get(key)
+    key = _persona_key(text)
+    if key.startswith("ال") and key[2:] in _NORMALIZED_ALIASES:
+        key = key[2:]
+    return _NORMALIZED_ALIASES.get(key)
+
+
+def persona_prompt(name: str) -> str:
+    # Accept the same spellings resolve_persona does («Teacher»,
+    # « teacher », «معلم»); an exact-key miss silently fell back to
+    # the general assistant prompt.
+    key = resolve_persona(name) or _persona_key(name)
+    return PERSONAS.get(key, PERSONAS["assistant"])["prompt"]
 
 
 # --- command parsing -------------------------------------------------
@@ -97,12 +114,20 @@ _INCOGNITO_OFF = re.compile(
     r"|^(?:turn off|disable|stop)\s+incognito(?:\s+mode)?$",
     re.IGNORECASE,
 )
+# Explicit persona intent only: a change verb, an «إلى/to/:» separator,
+# or «set persona». The verb and separator used to both be optional, so
+# ordinary sentences («شخصيتك حلوة», «الشخصية الرئيسية في الفيلم…») were
+# hijacked as persona_unknown instead of reaching the conversation.
 _PERSONA_SET = re.compile(
-    r"^(?:غيّ?ر|بدّ?ل)?\s*(?:الشخصية|شخصيتك|persona)\s*(?:إلى|الى|ل|to|:)?\s*(.+)$"
-    r"|^(?:كن|صير)\s+(معلم|معلّم|مبرمج|مطور|كاتب|محلل|محلّل|مساعد)$"
+    r"^(?:غيّ?ر|بدّ?ل|اجعل|خلّ?ي)\s+(?:الشخصية|شخصيتك|persona)\s*(?:إلى|الى|ل|to|:)?\s*(.+)$"
+    r"|^(?:الشخصية|persona)\s*(?:إلى|الى|ل|to|:)\s*(.+)$"
     r"|^set\s+persona\s+(?:to\s+)?(.+)$",
     re.IGNORECASE,
 )
+# «كن/صير + persona»: one word, resolved through resolve_persona so
+# feminine/shadda spellings work; an unknown word («كن سعيد») is not a
+# persona command at all and falls through.
+_PERSONA_BE = re.compile(r"^(?:كن|صير)\s+(\S+)$")
 _PERSONA_LIST = re.compile(
     r"^(?:اعرض|شو|ما هي|list|show)\s+(?:الشخصيات|personas).*$", re.IGNORECASE
 )
@@ -171,6 +196,11 @@ def parse_feature_command(text: str) -> Optional[Dict[str, Any]]:
         if persona:
             return {"action": "persona_set", "persona": persona}
         return {"action": "persona_unknown", "name": name.strip()}
+    match = _PERSONA_BE.match(raw)
+    if match:
+        persona = resolve_persona(match.group(1))
+        if persona:
+            return {"action": "persona_set", "persona": persona}
     match = _SETUP_SAVE.match(raw)
     if match:
         return {"action": "setup_save", "name": match.group(1).strip(),

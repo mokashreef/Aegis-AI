@@ -81,7 +81,10 @@ def get_active_monitor_bounds(width: int = 760, height: int = 620) -> Dict[str, 
     x = mi.rcWork.left + (work_w - target_w) // 2
     y = mi.rcWork.top + (work_h - target_h) // 4
 
-    return {"x": max(0, x), "y": max(0, y), "width": target_w, "height": target_h}
+    # Do not clamp to >= 0: monitors left of / above the primary have
+    # negative virtual-desktop coordinates, and clamping teleports the
+    # overlay back onto the primary display.
+    return {"x": x, "y": y, "width": target_w, "height": target_h}
 
 
 class AegisDesktopBridge:

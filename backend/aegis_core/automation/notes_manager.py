@@ -22,7 +22,7 @@ class NotesManager:
     @classmethod
     def append_daily_note(cls, text: str) -> Dict[str, Any]:
         """Appends a timestamped note entry to today's daily log (YYYY-MM-DD.md)."""
-        clean = text.strip()
+        clean = text.strip() if isinstance(text, str) else ""
         if not clean:
             return {"success": False, "error": "الملاحظة فاضية، اكتب نصها أولاً."}
 
@@ -79,7 +79,7 @@ class NotesManager:
     @classmethod
     def search_notes(cls, query: str) -> Dict[str, Any]:
         """Searches all daily markdown notes for the query keyword."""
-        q = query.lower().strip()
+        q = query.lower().strip() if isinstance(query, str) else ""
         if not q:
             return {"success": False, "error": "اكتب كلمة البحث أولاً.", "matches": []}
 

@@ -23,7 +23,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
-from aegis_core.automation.intent_router import IntentRouter
+from aegis_core.automation.intent_router import IntentRouter, _normalize_arabic
 from aegis_core.config import settings
 from aegis_core.utils.logger import logger
 
@@ -61,7 +61,10 @@ def normalize_routine_name(name: str) -> str:
 
 
 def _name_key(name: str) -> str:
-    return normalize_routine_name(name).lower()
+    # Arabic spelling variants are the same routine: saved as
+    # «إعداد الشغل» / «مدرسة الصبّاح», it must be found as
+    # «اعداد الشغل» / «مدرسه الصباح» (hamza, ة/ه, shadda).
+    return _normalize_arabic(normalize_routine_name(name))
 
 
 def split_chain(text: str) -> List[str]:
@@ -207,6 +210,13 @@ class RoutineStore:
             )
         steps = built["steps"]
         with self._connect() as conn:
+            # Drop a legacy row for the same routine stored under a
+            # pre-normalization key, so re-saving a spelling variant
+            # replaces it instead of leaving a duplicate behind.
+            for row in conn.execute("SELECT id, name, name_key FROM routines"):
+                if _name_key(row["name"]) == _name_key(clean_name) \
+                        and row["name_key"] != _name_key(clean_name):
+                    conn.execute("DELETE FROM routines WHERE id = ?", (row["id"],))
             conn.execute(
                 """
                 INSERT INTO routines (name, name_key, steps)
@@ -221,12 +231,24 @@ class RoutineStore:
         logger.info("Routine saved: %s (%d steps)", clean_name, len(steps))
         return {"name": clean_name, "steps": steps}
 
+    def _find_row(self, conn: sqlite3.Connection, name: str):
+        """Row for a routine name, incl. legacy pre-normalization keys."""
+        row = conn.execute(
+            "SELECT id, name, steps, created_at, updated_at FROM routines WHERE name_key = ?",
+            (_name_key(name),),
+        ).fetchone()
+        if row:
+            return row
+        for candidate in conn.execute(
+            "SELECT id, name, steps, created_at, updated_at FROM routines"
+        ):
+            if _name_key(candidate["name"]) == _name_key(name):
+                return candidate
+        return None
+
     def get(self, name: str) -> Optional[Dict[str, Any]]:
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT name, steps, created_at, updated_at FROM routines WHERE name_key = ?",
-                (_name_key(name),),
-            ).fetchone()
+            row = self._find_row(conn, name)
         if not row:
             return None
         return {
@@ -254,8 +276,11 @@ class RoutineStore:
 
     def delete(self, name: str) -> bool:
         with self._connect() as conn:
+            row = self._find_row(conn, name)
+            if not row:
+                return False
             cursor = conn.execute(
-                "DELETE FROM routines WHERE name_key = ?", (_name_key(name),)
+                "DELETE FROM routines WHERE id = ?", (row["id"],)
             )
             return cursor.rowcount > 0
 

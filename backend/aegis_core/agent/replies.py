@@ -143,6 +143,11 @@ def localize_tool_text(
         # A remaining raw English status sentence must not reach an
         # Arabic user verbatim; keep identifiers out of the reply.
         return _GENERIC_AR[bool(success)]
+    if language != "ar" and has_arabic(cleaned):
+        # Symmetric rule: most tools answer in Arabic, and an English
+        # user must not get that Arabic status sentence verbatim just
+        # because no template matched it.
+        return _GENERIC_EN[bool(success)]
     return cleaned
 
 

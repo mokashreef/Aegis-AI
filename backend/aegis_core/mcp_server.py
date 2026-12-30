@@ -82,8 +82,10 @@ def handle_request(request: Any) -> Dict[str, Any]:
         }
     method = request.get("method", "")
     request_id = request.get("id")
-    if request_id is None:  # notification, e.g. notifications/initialized
+    if "id" not in request:  # notification, e.g. notifications/initialized
         return {}
+    # An explicit "id": null is still a request: treating it as a
+    # notification swallowed it and left the client waiting forever.
     try:
         if method == "initialize":
             from aegis_core.config import settings

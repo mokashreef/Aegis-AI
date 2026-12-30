@@ -209,7 +209,7 @@ class AppFinder:
                 ratio = SequenceMatcher(None, sq, sc).ratio()
                 if ratio >= 0.72:
                     return 60.0 + ratio * 38.0
-                if sq in sc or sc in sq:
+                if min(len(sq), len(sc)) >= 3 and (sq in sc or sc in sq):
                     return 88.0
             q = tq
 
@@ -224,12 +224,15 @@ class AppFinder:
             if q == acronym:
                 return 96.0
 
-        # 3. Substring / Word inclusion
-        if q in c:
+        # 3. Substring / Word inclusion. Require 3+ chars on the contained
+        # side: "ai" is a substring of "paint" and "x" of "excel", and a
+        # 90+ score there launches an app the user never asked for. Exact
+        # short names ("x", "go") already matched above at 100.
+        if len(q) >= 3 and q in c:
             # Score higher if matching at word boundary
             return 90.0 + (len(q) / len(c)) * 8.0
 
-        if c in q:
+        if len(c) >= 3 and c in q:
             return 85.0
 
         # 4. Token overlap

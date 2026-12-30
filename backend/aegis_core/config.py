@@ -93,7 +93,7 @@ class Settings(BaseSettings):
 
     # Networking & Gateway
     host: str = Field(default="127.0.0.1", description="Binding address (strictly local by default)")
-    port: int = Field(default=8420, description="Daemon HTTP & WebSocket listener port")
+    port: int = Field(default=8420, ge=1, le=65535, description="Daemon HTTP & WebSocket listener port")
     cors_origins: List[str] = Field(
         default_factory=lambda: [
             "http://localhost:5173",
@@ -117,13 +117,13 @@ class Settings(BaseSettings):
     ollama_host: str = Field(default="http://localhost:11434", description="Local Ollama instance endpoint")
     default_model: str = Field(default="llama3.2:latest", description="Primary model identifier for local inference")
     fallback_model: str = Field(default="mistral", description="Secondary fallback model")
-    request_timeout_seconds: float = Field(default=25.0, description="Maximum wait time for inference streaming")
+    request_timeout_seconds: float = Field(default=25.0, gt=0, description="Maximum wait time for inference streaming")
     enable_cloud_fallback: bool = Field(
         default=True,
         description="Enable free, zero-key anonymous fallback endpoints (Pollinations) if Ollama is unreachable",
     )
     first_token_timeout_seconds: float = Field(
-        default=30.0,
+        default=30.0, gt=0,
         description="Max wait for the first streamed token before an honest Arabic timeout error (AEGIS_FIRST_TOKEN_TIMEOUT_SECONDS)",
     )
     # Optional BYOK OpenAI-compatible provider (never required, no key by default).
@@ -176,7 +176,7 @@ class Settings(BaseSettings):
         description="Opt-in wake word (English openWakeWord models only, e.g. hey_jarvis; no free Arabic model). Push-to-talk is the default.",
     )
     wake_word_model: str = Field(default="hey_jarvis", description="Acoustic keyword model name")
-    wake_word_threshold: float = Field(default=0.55, description="Confidence threshold [0.0 - 1.0]")
+    wake_word_threshold: float = Field(default=0.55, ge=0.0, le=1.0, description="Confidence threshold [0.0 - 1.0]")
 
     @model_validator(mode="after")
     def _derive_storage_paths(self):

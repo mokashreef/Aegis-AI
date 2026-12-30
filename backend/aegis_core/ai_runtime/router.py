@@ -160,7 +160,7 @@ class AIRuntimeRouter:
 
         start_time = time.perf_counter()
         token_count = 0
-        yielded_any_token = False
+        yielded_any_output = False
 
         try:
             async for chunk in provider.generate_stream(
@@ -171,7 +171,12 @@ class AIRuntimeRouter:
             ):
                 if chunk.delta:
                     token_count += 1
-                    yielded_any_token = True
+                # A tool-call or finish chunk is already-visible output
+                # even with empty delta: falling back after it would
+                # append a second answer to a tool call the consumer
+                # already received.
+                if chunk.delta or chunk.tool_call_delta or chunk.finish_reason:
+                    yielded_any_output = True
                 yield chunk
 
             elapsed = time.perf_counter() - start_time
@@ -187,7 +192,7 @@ class AIRuntimeRouter:
             if (
                 provider.name in ("ollama", "openai_compatible")
                 and settings.enable_cloud_fallback
-                and not yielded_any_token
+                and not yielded_any_output
             ):
                 # No raw provider notice in the reply text; the chunk
                 # metadata (provider/model) carries that for the UI.

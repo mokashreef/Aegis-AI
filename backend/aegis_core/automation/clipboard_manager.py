@@ -73,6 +73,11 @@ class ClipboardManager:
     @staticmethod
     def set_text(text: str) -> bool:
         """Writes unicode text to the Windows system clipboard."""
+        # Validate before touching the clipboard: EmptyClipboard ran
+        # before len(text), so a None/non-string argument wiped the
+        # user's clipboard and only then failed.
+        if not isinstance(text, str):
+            return False
         if os.name != "nt":
             return False
 
@@ -117,8 +122,12 @@ class ClipboardManager:
                 if p_mem:
                     try:
                         ctypes.cdll.msvcrt.wcscpy(ctypes.c_wchar_p(p_mem), text)
-                        user32.SetClipboardData(CF_UNICODETEXT, h_mem)
-                        success = True
+                        # Only claim success when Windows accepted the
+                        # handle; a failed SetClipboardData leaves the
+                        # (already emptied) clipboard without our text.
+                        success = bool(
+                            user32.SetClipboardData(CF_UNICODETEXT, h_mem)
+                        )
                     finally:
                         kernel32.GlobalUnlock(h_mem)
         except Exception as exc:

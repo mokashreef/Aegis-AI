@@ -116,10 +116,12 @@ def validate_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
             modifiers = {"alt", "menu", "ctrl", "control", "shift", "win", "super", "meta", "windows"}
             keys = [t for t in tokens if t not in modifiers]
             is_function_key = bool(keys) and bool(re.fullmatch(r"f([1-9]|1[0-2])", keys[0]))
-            valid_key = (
-                len(keys) == 1
-                and (keys[0] in VK_MAP or (len(keys[0]) == 1 and keys[0].isalnum())
-                     or is_function_key)
+            # Only keys parse_hotkey_string can actually map: VK_MAP
+            # already covers a-z/0-9/named keys, and a single Unicode
+            # letter (Alt+ش, Alt+é) passed isalnum() here but fell back
+            # to VK_SPACE in the parser -- silently Alt+Space.
+            valid_key = len(keys) == 1 and (
+                keys[0] in VK_MAP or is_function_key
             )
             # A bare key (or Shift+key, i.e. normal typing) as a *global*
             # hotkey would summon the overlay on every keypress. Require

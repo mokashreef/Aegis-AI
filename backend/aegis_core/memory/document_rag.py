@@ -273,11 +273,15 @@ class DocumentRAGEngine:
             # If no alphanumeric words, just fetch the first few chunks of the document
             with self.db.get_connection() as conn:
                 params: List[Any] = [top_k]
-                sql = "SELECT id, doc_id, chunk_index, content, page_number FROM document_chunks "
+                sql = (
+                    "SELECT c.id, c.doc_id, c.chunk_index, c.content, "
+                    "c.page_number, d.filename FROM document_chunks c "
+                    "JOIN local_documents d ON d.id = c.doc_id "
+                )
                 if doc_id:
-                    sql += "WHERE doc_id = ? "
+                    sql += "WHERE c.doc_id = ? "
                     params.insert(0, doc_id)
-                sql += "ORDER BY chunk_index ASC LIMIT ?;"
+                sql += "ORDER BY c.chunk_index ASC LIMIT ?;"
                 rows = conn.execute(sql, tuple(params)).fetchall()
                 for r in rows:
                     results.append({
@@ -286,6 +290,7 @@ class DocumentRAGEngine:
                         "chunk_index": r[2],
                         "content": r[3],
                         "page": r[4],
+                        "filename": r[5],
                         "score": 1.0,
                     })
             return results
@@ -332,10 +337,14 @@ class DocumentRAGEngine:
         if len(results) < top_k:
             existing_ids = {r["chunk_id"] for r in results}
             with self.db.get_connection() as conn:
-                sql = "SELECT id, doc_id, chunk_index, content, page_number FROM document_chunks "
+                sql = (
+                    "SELECT c.id, c.doc_id, c.chunk_index, c.content, "
+                    "c.page_number, d.filename FROM document_chunks c "
+                    "JOIN local_documents d ON d.id = c.doc_id "
+                )
                 params_list: List[Any] = []
                 if doc_id:
-                    sql += "WHERE doc_id = ? "
+                    sql += "WHERE c.doc_id = ? "
                     params_list.append(doc_id)
                 rows = conn.execute(sql, tuple(params_list)).fetchall()
 
@@ -356,6 +365,7 @@ class DocumentRAGEngine:
                         "chunk_index": r[2],
                         "content": r[3],
                         "page": r[4],
+                        "filename": r[5],
                         "score": round(score / len(clean_words), 2),
                     })
 
@@ -404,7 +414,7 @@ class DocumentRAGEngine:
                 first_doc = all_docs[0]
                 chunks = self.query_chunks(query="", doc_id=first_doc["id"], top_k=3)
 
-        doc_name = chunks[0].get("filename") if chunks else "المستند"
+        doc_name = (chunks[0].get("filename") or "المستند") if chunks else "المستند"
         excerpts_text = "\n\n".join(
             f"--- [مقتطف من الصفحة {c.get('page', 1)}]:\n{c.get('content', '')}"
             for c in chunks

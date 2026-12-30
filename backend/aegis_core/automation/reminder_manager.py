@@ -100,6 +100,32 @@ class ReminderManager:
                 duration_seconds += round(value * factor)
                 text_clean = text_clean.replace(m_dec.group(0), " ")
 
+        # 0a. Trailing fraction after a quantity («ساعتين ونص» = 2.5h,
+        # «ثلاث ساعات ونص», «دقيقتين ونص» = 2.5min). Only the bare
+        # «ساعة ونص» compound was known, so the half was silently
+        # dropped and left in the title. Add the fraction here and
+        # strip just «ونص/وربع»; the quantity itself is counted by
+        # the rules below.
+        m_frac = re.search(
+            r"\b(?:ساعتين|ساعتان|دقيقتين|دقيقتان"
+            r"|(?:\d+|ثلاثة?|أربعة?|اربع|خمسة?|ستة?|سبعة?|ثمانية?|ثمان|تسعة?"
+            r"|عشرة?|عشرين|ثلاثين|أربعين|اربعين|خمسين)"
+            r"\s*(?:ساعات|ساعة|ساعه|دقائق|دقيقة|دقيقه|دقايق)"
+            r"|ساعة|ساعه|دقيقة|دقيقه)"
+            r"\s*و\s*(نصف|نص|ربع)\b",
+            text_clean,
+        )
+        if m_frac:
+            unit_seconds = 60 if re.search(
+                r"دقائق|دقيقة|دقيقه|دقايق|دقيقتين|دقيقتان", m_frac.group(0)
+            ) else 3600
+            duration_seconds += unit_seconds // 2 if m_frac.group(1) in ("نصف", "نص") else unit_seconds // 4
+            text_clean = (
+                text_clean[: m_frac.start(1) - 1].rstrip(" و")
+                + " "
+                + text_clean[m_frac.end(1):]
+            )
+
         # 0b. Arabic spelled-out numbers («ثلاث ساعات», «خمس دقائق»,
         # «عشر ثواني») -- common in spoken Arabic, previously parsed
         # as no duration at all so the reminder silently failed.

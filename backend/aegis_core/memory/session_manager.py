@@ -38,6 +38,12 @@ class SessionManager:
 
     def list_sessions(self, limit: int = 50) -> List[Dict[str, Any]]:
         """Retrieves recent sessions ordered by latest update."""
+        # Clamp like search_messages: SQLite LIMIT -1 means "unlimited",
+        # and a None/non-numeric limit must fall back to the default.
+        try:
+            limit = 50 if isinstance(limit, bool) or limit is None else max(1, min(int(limit), 200))
+        except (TypeError, ValueError):
+            limit = 50
         with self.engine.get_connection() as conn:
             cursor = conn.execute(
                 "SELECT id, title, created_at, updated_at, metadata FROM sessions ORDER BY updated_at DESC LIMIT ?;",

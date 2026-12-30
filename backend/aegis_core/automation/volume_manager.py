@@ -49,11 +49,18 @@ class VolumeManager:
     @classmethod
     def set_volume(cls, level_percent: int) -> Dict[str, Any]:
         """Sets master volume to a percentage between 0 and 100."""
+        if (
+            isinstance(level_percent, bool)
+            or not isinstance(level_percent, (int, float))
+            or level_percent != level_percent  # NaN
+            or level_percent in (float("inf"), float("-inf"))
+        ):
+            return {"success": False, "error": "مستوى الصوت لازم يكون رقماً بين 0 و100."}
         endpoint = cls._get_endpoint()
         if not endpoint:
             return {"success": False, "error": "ما قدرت أوصل لجهاز الصوت على هذا الجهاز."}
 
-        clamped = max(0, min(100, level_percent))
+        clamped = max(0, min(100, int(round(level_percent))))
         scalar = clamped / 100.0
 
         try:

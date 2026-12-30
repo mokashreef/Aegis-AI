@@ -138,14 +138,16 @@ class ProcessManager:
             except Exception:
                 errors.append({"pid": pid, "error": "تعذر إغلاق العملية."})
         elif name:
-            target = name.strip().lower()
+            target = name.strip().lower() if isinstance(name, str) else ""
             if target.endswith(".exe"):
                 target = target[:-4]
+            if not target:
+                errors.append({"pid": None, "error": "ما حددت اسم التطبيق اللي بدك أغلقه."})
             for proc in psutil.process_iter(["pid", "name"]):
                 try:
                     proc_name = (proc.info.get("name") or "").lower()
                     stem = proc_name[:-4] if proc_name.endswith(".exe") else proc_name
-                    if stem == target:
+                    if target and stem == target:
                         _stop(psutil.Process(proc.info["pid"]), proc.info["name"])
                 except psutil.NoSuchProcess:
                     continue

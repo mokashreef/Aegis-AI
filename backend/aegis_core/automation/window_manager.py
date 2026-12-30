@@ -145,7 +145,16 @@ class WindowManager:
                 best_match = win
 
         if best_match and best_score >= 50.0:
-            cls.focus_window(best_match["hwnd"])
+            if not cls.focus_window(best_match["hwnd"]):
+                # SetForegroundWindow refused (foreground-stealing
+                # rules or a stale hwnd): never report a focus that
+                # did not actually happen.
+                return {
+                    "success": False,
+                    "error": f"لقيت نافذة «{best_match['title']}» بس ما قدرت أجيبها للمقدمة.",
+                    "hwnd": best_match["hwnd"],
+                    "title": best_match["title"],
+                }
             return {
                 "success": True,
                 "hwnd": best_match["hwnd"],

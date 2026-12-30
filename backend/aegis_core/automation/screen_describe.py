@@ -35,9 +35,12 @@ def _app_name_from_title(title: str) -> str:
 
 
 # Aegis's own overlay text must never be reported back as "screen content".
+# Generic status words («جاهز», «متصل») must not be listed here: as
+# substrings they delete real screen content, and as standalone overlay
+# labels they are already rejected by the single-word rule below.
 _AEGIS_UI_PHRASES = (
-    "aegis", "أنا مرحبا", "جاهز", "متصل", "شاهين", "شو على شاشتي",
-    "لقطة شاشة", "اقرأ الحافظة", "مؤقت", "اسأل", "النواة", "جارٍ تجهيز",
+    "aegis", "أنا مرحبا", "شاهين", "شو على شاشتي",
+    "لقطة شاشة", "اقرأ الحافظة", "النواة", "جارٍ تجهيز",
 )
 _WORD_RE = re.compile(r"[\w\u0600-\u06FF]+", re.UNICODE)
 

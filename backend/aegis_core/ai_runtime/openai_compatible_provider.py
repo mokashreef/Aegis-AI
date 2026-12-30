@@ -167,15 +167,30 @@ class OpenAICompatibleProvider(LLMProvider):
                             f"OpenAI-compatible provider error: {str(msg)[:300]}")
                     if not isinstance(data_obj, dict):
                         continue
-                    choices = data_obj.get("choices") or []
-                    if not choices:
+                    choices = data_obj.get("choices")
+                    if not isinstance(choices, list) or not choices:
                         continue
                     choice = choices[0]
-                    delta_obj = choice.get("delta") or {}
-                    tool_calls = delta_obj.get("tool_calls") or choice.get("message", {}).get("tool_calls")
+                    if not isinstance(choice, dict):
+                        continue
+                    delta_obj = choice.get("delta")
+                    if not isinstance(delta_obj, dict):
+                        delta_obj = {}
+                    message_obj = choice.get("message")
+                    if not isinstance(message_obj, dict):
+                        message_obj = {}
+                    tool_calls = delta_obj.get("tool_calls") or message_obj.get("tool_calls")
+                    if (
+                        not isinstance(tool_calls, list)
+                        or not tool_calls
+                        or not isinstance(tool_calls[0], dict)
+                    ):
+                        tool_calls = None
+                    content = delta_obj.get("content")
+                    finish = choice.get("finish_reason")
                     yield LLMChunk(
-                        delta=delta_obj.get("content") or "",
-                        finish_reason=choice.get("finish_reason"),
+                        delta=content if isinstance(content, str) else "",
+                        finish_reason=finish if isinstance(finish, str) else None,
                         tool_call_delta=tool_calls[0] if tool_calls else None,
                         provider=self.name,
                         model=target_model,

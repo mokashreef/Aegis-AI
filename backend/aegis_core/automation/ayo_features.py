@@ -260,7 +260,18 @@ class VisualMemoryStore:
         return conn
 
     def remember(self, title: str, summary: str, lines: List[str]) -> Dict[str, Any]:
-        clean_lines = [str(ln).strip() for ln in (lines or []) if str(ln).strip()][:12]
+        # A plain string is one block of text, not an iterable of
+        # one-character lines; non-string items (None from a failed
+        # OCR line) must be dropped, not stored as the text "None".
+        if isinstance(lines, str):
+            raw_lines: List[Any] = lines.splitlines()
+        elif isinstance(lines, (list, tuple)):
+            raw_lines = list(lines)
+        else:
+            raw_lines = []
+        clean_lines = [
+            ln.strip() for ln in raw_lines if isinstance(ln, str) and ln.strip()
+        ][:12]
         with self._connect() as conn:
             cur = conn.execute(
                 "INSERT INTO visual_memory (title, summary, lines) VALUES (?, ?, ?)",

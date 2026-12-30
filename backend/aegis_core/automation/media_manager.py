@@ -93,14 +93,14 @@ class MediaManager:
     @classmethod
     def execute_action(cls, action: str) -> Dict[str, Any]:
         """Executes a named media playback action."""
-        act = action.lower().strip()
-        if act in ["play", "pause", "play_pause", "toggle"]:
+        act = str(action or "").lower().strip()
+        if act in ["play", "pause", "play_pause", "toggle", "تشغيل", "إيقاف مؤقت", "ايقاف مؤقت", "تشغيل/إيقاف مؤقت"]:
             return cls.play_pause()
-        elif act in ["next", "skip", "forward"]:
+        elif act in ["next", "skip", "forward", "التالي", "التالية", "المقطع التالي"]:
             return cls.next_track()
-        elif act in ["prev", "previous", "back"]:
+        elif act in ["prev", "previous", "back", "السابق", "السابقة", "المقطع السابق"]:
             return cls.previous_track()
-        elif act in ["stop"]:
+        elif act in ["stop", "إيقاف", "ايقاف", "وقف"]:
             return cls.stop()
         else:
             return {

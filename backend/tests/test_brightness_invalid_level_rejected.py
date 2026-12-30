@@ -7,12 +7,12 @@ the display to maximum brightness (the volume manager got this fix in
 PR #113; brightness did not).
 """
 
-from aegis_core.automation import brightness_manager
+import os
 from aegis_core.automation.brightness_manager import BrightnessManager
 
 
 def _posix(monkeypatch):
-    monkeypatch.setattr(brightness_manager.os, "name", "posix")
+    monkeypatch.setattr(os, "name", "posix")
     monkeypatch.setattr(BrightnessManager, "_last_known_brightness", 70)
 
 

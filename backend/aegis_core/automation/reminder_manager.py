@@ -232,8 +232,29 @@ class ReminderManager:
         # not let a later pattern reinterpret the same digits.
         invalid_time = False
 
+        # An explicit day marker («بكرا الساعة 9», «غداً الساعة 9»,
+        # «tomorrow at 9am») pins the date: ignoring it scheduled the
+        # reminder for today whenever the clock time was still ahead,
+        # and left a mangled «كرا» in the title. «بعد بكرة» is +2 days.
+        day_offset = 0
+        m_day = re.search(
+            r"\b(?:بعد\s+(?:بكرة|بكرا|غداً|غدا|غدٍ?))\b", clean_text
+        )
+        if m_day:
+            day_offset = 2
+        else:
+            m_day = re.search(
+                r"\b(?:بكرة|بكرا|غداً|غدا|غدٍ?|tomorrow)\b", clean_text, re.I
+            )
+            if m_day:
+                day_offset = 1
+        if m_day:
+            clean_text = clean_text.replace(m_day.group(0), " ")
+
         def _target(hr: int, minute: int) -> datetime:
             target = now.replace(hour=hr, minute=minute, second=0, microsecond=0)
+            if day_offset:
+                return target + timedelta(days=day_offset)
             if target <= now:
                 target += timedelta(days=1)
             return target
@@ -262,7 +283,9 @@ class ReminderManager:
                 elif ampm in ["صباحاً", "صباحا", "بالليل"] and hr == 12:
                     # 12 بالليل is midnight (00:00), not noon.
                     hr = 0
-                elif not ampm and hr <= 11 and hr < now.hour:
+                elif not ampm and not day_offset and hr <= 11 and hr < now.hour:
+                    # Same-day guess only: «بكرا الساعة 9» said in the
+                    # evening is 09:00 tomorrow, not 21:00.
                     hr += 12
 
                 target_dt = _target(hr, minute)

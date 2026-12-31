@@ -770,14 +770,20 @@ class ExtractScreenTextTool(BaseTool):
         if res.get("success"):
             text = res.get("text", "")
             lines = res.get("lines", [])
-            if copy_to_clipboard and text:
-                ClipboardManager.set_text(text)
+            # Report the actual write outcome: claiming «نسخته» when
+            # set_text failed leaves the user pasting stale clipboard
+            # content believing it is the screen text.
+            copied = bool(
+                copy_to_clipboard and text and ClipboardManager.set_text(text)
+            )
 
             preview = text[:200] + "..." if len(text) > 200 else text
             # Natural reply with the actual text; counts/engine are data.
             message = "النص اللي على الشاشة:\n" + preview if preview else "ما في نص مقروء على الشاشة."
-            if copy_to_clipboard:
+            if copied:
                 message += "\n(نسخته إلى الحافظة كمان)"
+            elif copy_to_clipboard and text:
+                message += "\n(ما قدرت أنسخه إلى الحافظة)"
             if res.get("language_warning"):
                 message += "\n\nتنبيه: " + res["language_warning"]
 
@@ -790,7 +796,7 @@ class ExtractScreenTextTool(BaseTool):
                     "word_count": res.get("word_count", 0),
                     "language": res.get("language"),
                     "latency_ms": res.get("latency_ms"),
-                    "copied_to_clipboard": copy_to_clipboard,
+                    "copied_to_clipboard": copied,
                     "preview": preview,
                 },
                 message=message,

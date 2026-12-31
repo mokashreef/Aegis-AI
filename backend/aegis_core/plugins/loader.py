@@ -315,6 +315,19 @@ class PluginLoader:
                 registered_tools.append(tool_instance.name)
                 new_instances[tool_instance.name] = tool_instance
 
+            if manifest.tools and not registered_tools:
+                # Every declared tool failed to load (missing entrypoint
+                # file/handler, invalid entrypoint format): reporting
+                # success listed a live plugin with zero callable tools.
+                # Refuse it whole, like the entrypoint-escape refusal
+                # above; a previously loaded version stays registered
+                # and unloadable exactly as before this attempt.
+                logger.error(
+                    "Refusing plugin '%s': none of its %d declared tool(s) loaded.",
+                    plugin_id, len(manifest.tools),
+                )
+                return False
+
             # Successful reload replaces the previous version: tools the
             # old manifest registered but the new one renamed/removed
             # must not stay live (and un-unloadable) in the registry.

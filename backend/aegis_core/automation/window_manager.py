@@ -439,6 +439,49 @@ class WindowManager:
                 "bounds": {"x": x, "y": y, "w": w, "h": h},
             }
 
+        elif clean_side in ["top", "snap_top", "top_half"]:
+            # The tool schema advertises top/bottom/center (and
+            # move_window_to_monitor implements them); without these
+            # branches a valid snap_window(side="top") always failed
+            # as an unknown direction.
+            x = work_x
+            y = work_y
+            w = work_w
+            h = work_h // 2
+            user32.MoveWindow(target_hwnd, x, y, w, h, True)
+            return {
+                "success": True,
+                "action": "snap_top",
+                "hwnd": target_hwnd,
+                "bounds": {"x": x, "y": y, "w": w, "h": h},
+            }
+
+        elif clean_side in ["bottom", "snap_bottom", "bottom_half"]:
+            x = work_x
+            y = work_y + (work_h // 2)
+            w = work_w
+            h = work_h - (work_h // 2)
+            user32.MoveWindow(target_hwnd, x, y, w, h, True)
+            return {
+                "success": True,
+                "action": "snap_bottom",
+                "hwnd": target_hwnd,
+                "bounds": {"x": x, "y": y, "w": w, "h": h},
+            }
+
+        elif clean_side in ["center", "centre", "middle"]:
+            w = int(work_w * 0.75)
+            h = int(work_h * 0.75)
+            x = work_x + (work_w - w) // 2
+            y = work_y + (work_h - h) // 2
+            user32.MoveWindow(target_hwnd, x, y, w, h, True)
+            return {
+                "success": True,
+                "action": "move_center",
+                "hwnd": target_hwnd,
+                "bounds": {"x": x, "y": y, "w": w, "h": h},
+            }
+
         return {"success": False, "error": f"اتجاه ترتيب غير معروف: {side}."}
 
     @classmethod

@@ -6,7 +6,6 @@ WMI) get_brightness() reported the never-applied target as the current
 brightness.
 """
 
-import os
 import subprocess
 from types import SimpleNamespace
 
@@ -15,11 +14,15 @@ from aegis_core.automation.brightness_manager import BrightnessManager
 
 
 def _windows(monkeypatch, fake_run):
-    monkeypatch.setattr(os, "name", "nt")
-    # CREATE_NO_WINDOW does not exist on POSIX CI runners.
-    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0, raising=False)
+    # Fake the module's os/subprocess references only: mutating the real
+    # os.name to "nt" breaks pathlib on POSIX (WindowsPath) inside pytest.
+    monkeypatch.setattr(bm, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(
+        bm, "subprocess",
+        SimpleNamespace(run=fake_run, CREATE_NO_WINDOW=0,
+                        DEVNULL=subprocess.DEVNULL),
+    )
     monkeypatch.setattr(BrightnessManager, "_last_known_brightness", 40)
-    monkeypatch.setattr(bm.subprocess, "run", fake_run)
 
 
 def test_no_wmi_failure_keeps_previous_level(monkeypatch):

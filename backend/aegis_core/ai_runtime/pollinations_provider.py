@@ -217,11 +217,7 @@ class PollinationsProvider(LLMProvider):
 
                                             OllamaProvider().ensure_server_started()
                                             yield LLMChunk(
-                                                delta=(
-                                                    "المزود المجاني مضغوط حالياً ووصل لحدّه المؤقت. "
-                                                    "استنى شوي وجرّب مرة ثانية، أو نزّل موديل Ollama المحلي "
-                                                    "بخطوة واحدة لردود فورية بلا حدود."
-                                                ),
+                                                delta=_busy_message(messages),
                                                 finish_reason="stop",
                                                 provider=self.name,
                                                 model=target_model,

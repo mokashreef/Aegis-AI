@@ -58,6 +58,7 @@ class BrightnessManager:
         if not cls._is_valid_number(percentage):
             return {"success": False, "error": "سطوع الشاشة لازم يكون رقماً بين 0 و100."}
         clamped = max(0, min(100, int(round(percentage))))
+        previous = cls._last_known_brightness
         cls._last_known_brightness = clamped
 
         if os.name != "nt":
@@ -88,7 +89,10 @@ class BrightnessManager:
                     "message": f"تم ضبط سطوع الشاشة على {clamped}%.",
                 }
             # External monitors usually expose no WMI brightness: say so
-            # honestly instead of claiming success.
+            # honestly instead of claiming success. The cached level must
+            # also roll back, or get_brightness() later reports the
+            # never-applied target as the current brightness.
+            cls._last_known_brightness = previous
             return {
                 "success": False,
                 "brightness": clamped,
@@ -96,6 +100,7 @@ class BrightnessManager:
             }
         except Exception as exc:
             logger.error("Failed to set brightness: %s", exc)
+            cls._last_known_brightness = previous
             return {"success": False, "error": "ما قدرت أضبط سطوع الشاشة.", "brightness": clamped}
 
     @classmethod

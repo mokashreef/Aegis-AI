@@ -102,7 +102,18 @@ class ScreenCaptureEngine:
         cache_dir = settings.storage_dir / "cache" / "screenshots"
         cache_dir.mkdir(parents=True, exist_ok=True)
         ext = "jpg" if image_format.upper() in ("JPG", "JPEG") else "png"
-        fname = save_filename or f"capture.{ext}"
+        # save_filename is a bare file name, never a path: "../../x.png"
+        # or an absolute path would write the screenshot outside the
+        # screenshots cache, overwriting whatever sits there. Keep only
+        # the final component (both separators, any OS); anything else
+        # (None, non-string, "", ".", "..") falls back to the default.
+        fname = (
+            save_filename.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+            if isinstance(save_filename, str)
+            else ""
+        )
+        if fname.strip() in ("", ".", ".."):
+            fname = f"capture.{ext}"
         out_path = cache_dir / fname
 
         # 1. Primary: Ultra-fast In-Process GDI Capture with Window Station Attachment

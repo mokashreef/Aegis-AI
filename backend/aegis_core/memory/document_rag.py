@@ -469,15 +469,33 @@ class DocumentRAGEngine:
 
         # Stream or gather answer from AI router
         answer_parts = []
+        failure_message = None
         try:
             async for chunk in ai_router.stream_chat(messages=messages):
                 if chunk.delta:
                     answer_parts.append(chunk.delta)
         except Exception as exc:
+            # Honest failure, no raw provider error in the reply:
+            # returning success=True here made the API and the
+            # query_document tool report a failed synthesis as a
+            # successful answer.
             logger.error("RAG synthesis error: %s", exc)
-            answer_parts.append(f"تعذر استخلاص الإجابة من النموذج: {exc}")
+            failure_message = (
+                "تعذر استخلاص الإجابة من النموذج حالياً. جرّب مرة ثانية بعد شوي."
+                if is_arabic else
+                "Could not generate an answer from the model right now. "
+                "Please try again shortly."
+            )
 
         full_answer = "".join(answer_parts).strip()
+        if not full_answer and failure_message is None:
+            failure_message = (
+                "ما وصلني رد من النموذج هالمرة. جرّب تعيد السؤال."
+                if is_arabic else
+                "The model returned no answer this time. Please ask again."
+            )
+        if failure_message is not None and not full_answer:
+            full_answer = failure_message
         sources = [
             {
                 "page": c.get("page", 1),
@@ -488,9 +506,10 @@ class DocumentRAGEngine:
         ]
 
         return {
-            "success": True,
+            "success": failure_message is None,
             "query": query,
             "answer": full_answer,
+            "error": failure_message,
             "doc_id": doc_id or (chunks[0].get("doc_id") if chunks else None),
             "filename": doc_name,
             "sources": sources,

@@ -83,11 +83,22 @@ def validate_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
             for k, v in value.items():
                 name = k.strip() if isinstance(k, str) else ""
                 url = v.strip() if isinstance(v, str) else ""
-                parsed = urlparse(url)
+                try:
+                    parsed = urlparse(url)
+                    # Accessing .port raises for a non-numeric or
+                    # out-of-range port; urlparse itself raises for a
+                    # malformed IPv6 literal ("https://[::1"). Both
+                    # must surface as a validation error, not a 500
+                    # or a saved link that can never open.
+                    port = parsed.port
+                    hostname = parsed.hostname
+                except ValueError:
+                    raise SettingsValidationError("المواقع المفضلة لازم تكون أسماء وروابط كاملة تبدأ بـ https://.")
                 # A bare scheme ("https://") or a host with spaces
                 # would only fail later, when the user opens it.
                 if (not name or parsed.scheme not in ("http", "https")
-                        or not parsed.netloc or any(c.isspace() for c in url)):
+                        or not hostname or (port is not None and port < 1)
+                        or any(c.isspace() for c in url)):
                     raise SettingsValidationError("المواقع المفضلة لازم تكون أسماء وروابط كاملة تبدأ بـ https://.")
                 if name in sites:
                     raise SettingsValidationError(f"اسم الموقع المفضل «{name}» مكرر.")

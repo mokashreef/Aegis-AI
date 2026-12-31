@@ -192,8 +192,25 @@ class PollinationsProvider(LLMProvider):
                                     data_obj.get("choices", [])
                                     if isinstance(data_obj, dict) else []
                                 )
+                                if not isinstance(choices, list):
+                                    choices = []
                                 if choices:
-                                    delta = choices[0].get("delta", {}).get("content", "")
+                                    # Skip malformed frames (choices as a
+                                    # string/dict, non-dict choice/delta,
+                                    # non-string content) instead of
+                                    # crashing the whole reply; the next
+                                    # well-formed frame still answers.
+                                    first = choices[0]
+                                    delta_obj = (
+                                        first.get("delta", {})
+                                        if isinstance(first, dict) else {}
+                                    )
+                                    delta = (
+                                        delta_obj.get("content", "")
+                                        if isinstance(delta_obj, dict) else ""
+                                    )
+                                    if not isinstance(delta, str):
+                                        delta = ""
                                     if delta:
                                         if "Free limit reached" in delta or "pollen key" in delta:
                                             from aegis_core.ai_runtime.ollama_provider import OllamaProvider

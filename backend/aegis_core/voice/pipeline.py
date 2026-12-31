@@ -142,6 +142,18 @@ class VoicePipelineController:
                     env=_env,
                 )
                 await proc.wait()
+                if proc.returncode:
+                    # PowerShell/SAPI failed (missing assembly, no
+                    # voice): nothing was spoken, so do not claim
+                    # success to the caller/UI.
+                    self.last_playback = None
+                    if not self.last_speech_error_ar:
+                        self.last_speech_error_ar = "تعذر تشغيل الصوت حالياً."
+                        self.last_speech_error_en = "Could not play speech right now."
+                    logger.warning(
+                        "Windows SAPI fallback exited with code %s.", proc.returncode
+                    )
+                    return False
             return True
 
         except Exception as exc:

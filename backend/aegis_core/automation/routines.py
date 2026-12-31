@@ -358,20 +358,29 @@ async def execute_steps_events(
         arguments = step.get("arguments", {}) or {}
         yield {"type": "tool_start", "tool_name": tool_name, "arguments": arguments,
                "step_index": index + 1, "command": step.get("command", "")}
+        # Decide the kwargs from the signature BEFORE calling: retrying
+        # on TypeError re-executes the step when the TypeError came
+        # from inside the tool itself (a confirmed close/power step in
+        # a routine would run twice). Registries without the language
+        # kwarg (older doubles) are called without it.
+        import inspect
+
         try:
-            result = await registry.execute_tool(
-                tool_name=tool_name,
-                arguments=arguments,
-                user_confirmed=user_confirmed,
-                language=language,
+            params = inspect.signature(registry.execute_tool).parameters
+            accepts_language = "language" in params or any(
+                p.kind is inspect.Parameter.VAR_KEYWORD
+                for p in params.values()
             )
-            result_dict = result.to_dict()
-        except TypeError:
-            # Registries without the language kwarg (older doubles).
-            result = await registry.execute_tool(
-                tool_name=tool_name, arguments=arguments, user_confirmed=user_confirmed
-            )
-            result_dict = result.to_dict()
+        except (TypeError, ValueError):
+            accepts_language = True
+        kwargs = {"language": language} if accepts_language else {}
+        result = await registry.execute_tool(
+            tool_name=tool_name,
+            arguments=arguments,
+            user_confirmed=user_confirmed,
+            **kwargs,
+        )
+        result_dict = result.to_dict()
         entry = {
             "index": index + 1,
             "command": step.get("command", ""),

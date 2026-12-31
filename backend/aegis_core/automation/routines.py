@@ -51,7 +51,9 @@ CREATE TABLE IF NOT EXISTS routines (
 """
 
 _CHAIN_SPLIT_RE = re.compile(
-    r"\s*(?:،\s*)?(?:ثم|وبعدها|بعدها|وبعدين|بعدين|وبعد\s+ذلك|and\s+then|then)\s+",
+    # (?<!\w): the connector must start at a word boundary, or "then"
+    # inside "Authenticator" split the command into "open Au"/"ticator".
+    r"\s*(?:،\s*)?(?<!\w)(?:ثم|وبعدها|بعدها|وبعدين|بعدين|وبعد\s+ذلك|and\s+then|then)\s+",
     re.IGNORECASE,
 )
 

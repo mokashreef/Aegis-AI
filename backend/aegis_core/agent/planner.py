@@ -208,8 +208,24 @@ class AgentPlanner:
             if not incognito:
                 self.memory.log_tool_execution(session_id=session_id, **kwargs)
 
-        # 1. Persist user prompt in conversation memory (unless incognito)
-        _persist_message("user", user_prompt)
+        # 1. Persist user prompt in conversation memory (unless incognito).
+        # Parse the incognito toggle first: turning it on must not leave
+        # the command itself in saved history, and turning it off is
+        # re-persisted below once saving is back on (no orphan reply).
+        _early_feature_cmd = None
+        try:
+            from aegis_core.automation.ayo_features import (
+                parse_feature_command as _parse_feature_command,
+            )
+
+            _early_feature_cmd = _parse_feature_command(user_prompt)
+        except Exception:
+            _early_feature_cmd = None
+        if (_early_feature_cmd or {}).get("action") not in (
+            "incognito_on",
+            "incognito_off",
+        ):
+            _persist_message("user", user_prompt)
         yield status_event("thinking")
         language = detect_language(user_prompt)
 
@@ -265,6 +281,11 @@ class AgentPlanner:
                 # The toggle reply itself follows the new state: turning
                 # incognito on must not leave a saved trace of doing so.
                 incognito = enabled
+                if not enabled:
+                    # Saving is back on: persist the off command now so
+                    # the saved exchange has its user turn (it was
+                    # skipped above while incognito was still active).
+                    _persist_message("user", user_prompt)
                 content = (
                     "تم، فعّلت وضع التخفي: ما رح أحفظ المحادثة ولا سجل الأدوات ولا ذاكرة بصرية لحد ما توقفه."
                     if enabled and ar else

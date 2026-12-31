@@ -5,7 +5,7 @@ Provides reliable, safe process enumeration, application launching, and process 
 
 import os
 import subprocess
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple, Union
 import psutil
 from aegis_core.utils.logger import logger
 
@@ -44,12 +44,45 @@ class ProcessManager:
         return results[: max(0, limit)]
 
     @staticmethod
-    def launch_app(app_name_or_path: str, arguments: Optional[List[str]] = None) -> Dict[str, Any]:
+    def launch_app(
+        app_name_or_path: str,
+        arguments: Optional[Union[str, List[str], Tuple[str, ...]]] = None,
+    ) -> Dict[str, Any]:
         """Launches a desktop executable or document safely using fuzzy app resolution."""
         from aegis_core.automation.app_finder import app_finder
 
+        # Validate before resolving or spawning anything: a missing/
+        # non-string name or non-string arguments used to reach
+        # AppFinder/Popen unchecked, and a string/tuple `arguments`
+        # crashed on `[target] + args` outside the try below.
+        if not isinstance(app_name_or_path, str) or not app_name_or_path.strip():
+            return {
+                "launched": False,
+                "target": app_name_or_path,
+                "error": "ما حددت اسم التطبيق اللي بدك أشغّله.",
+            }
+        if arguments is None:
+            args: List[str] = []
+        elif isinstance(arguments, str):
+            # One argument exactly as given; never shell-split it.
+            args = [arguments] if arguments else []
+        elif isinstance(arguments, (list, tuple)):
+            args = list(arguments)
+        else:
+            return {
+                "launched": False,
+                "target": app_name_or_path,
+                "error": "وسائط تشغيل التطبيق غير صالحة.",
+            }
+        if not all(isinstance(arg, str) for arg in args):
+            return {
+                "launched": False,
+                "target": app_name_or_path,
+                "error": "وسائط تشغيل التطبيق غير صالحة.",
+            }
+
         # If no extra command-line flags provided, leverage AppFinder's deep registry + Start Menu resolution
-        if not arguments:
+        if not args:
             res = app_finder.launch(app_name_or_path)
             return {
                 "launched": res.get("success", False),
@@ -60,7 +93,6 @@ class ProcessManager:
                 "error": res.get("error"),
             }
 
-        args = arguments or []
         # Resolve target executable using AppFinder (e.g. 'chrome' -> full path to chrome.exe)
         resolved_match = app_finder.find_app(app_name_or_path)
         target = resolved_match["target"] if resolved_match else app_name_or_path

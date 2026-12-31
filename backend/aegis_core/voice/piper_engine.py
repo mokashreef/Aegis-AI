@@ -82,7 +82,23 @@ class PiperNeuralEngine:
     def is_model_installed(self, model_key: str = DEFAULT_PIPER_ARABIC_VOICE) -> bool:
         """Checks if both ONNX model and config JSON exist locally on disk."""
         onnx_path, json_path = self.get_model_paths(model_key)
-        return onnx_path.exists() and json_path.exists() and onnx_path.stat().st_size > 1024
+        try:
+            if not (onnx_path.exists() and json_path.exists()):
+                return False
+            # A download interrupted early leaves a stub .onnx and/or a
+            # truncated config. Counting that as installed made status
+            # claim the voice is ready while synthesis always failed,
+            # and download_model() refused to repair it ("already
+            # downloaded"). Real Piper voices are tens of MB with a
+            # parseable JSON config, never a few KB.
+            if onnx_path.stat().st_size < 1_000_000:
+                return False
+            import json
+
+            config = json.loads(json_path.read_text(encoding="utf-8"))
+            return isinstance(config, dict) and bool(config)
+        except (OSError, ValueError):
+            return False
 
     def load_voice(self, model_key: str = DEFAULT_PIPER_ARABIC_VOICE):
         """Loads and caches a PiperVoice instance into memory."""

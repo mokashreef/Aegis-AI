@@ -9,7 +9,11 @@ brightness.
 import subprocess
 from types import SimpleNamespace
 
-from aegis_core.automation import brightness_manager as bm
+import importlib
+
+# import_module, not `from aegis_core.automation import brightness_manager`:
+# the package exports a BrightnessManager singleton under that name.
+bm = importlib.import_module("aegis_core.automation.brightness_manager")
 from aegis_core.automation.brightness_manager import BrightnessManager
 
 

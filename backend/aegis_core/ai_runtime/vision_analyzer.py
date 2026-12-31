@@ -121,11 +121,19 @@ class ScreenVisionAnalyzer:
 
         # 3. Determine language
         user_query = query.strip() if query else ""
-        is_arabic = (
-            language == "ar"
-            or any("\u0600" <= ch <= "\u06ff" for ch in user_query)
-            or not user_query
-        )
+        # An explicit language always wins; "auto" follows the query
+        # (empty query keeps the Arabic-first default). OR-ing the query
+        # script in unconditionally made language="en" answer in Arabic
+        # for any Arabic-containing or empty query.
+        if language == "ar":
+            is_arabic = True
+        elif language == "en":
+            is_arabic = False
+        else:
+            is_arabic = (
+                any("\u0600" <= ch <= "\u06ff" for ch in user_query)
+                or not user_query
+            )
 
         default_prompt_ar = (
             "حلل ما يظهر على الشاشة بدقة، واشرح التطبيق النشط، محتوى النوافذ، وأبرز النصوص أو الأكواد المفتوحة."

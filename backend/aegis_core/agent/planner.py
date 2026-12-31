@@ -134,9 +134,27 @@ class AgentPlanner:
                 start = text.index("```tool_call") + len("```tool_call")
                 end = text.index("```", start)
                 raw_json = text[start:end].strip()
-                return json.loads(raw_json)
+                parsed = json.loads(raw_json)
             except Exception as exc:
                 logger.debug("Failed parsing tool_call block: %s", exc)
+                # A tool_call block was present but unreadable: do not
+                # fall through to natural-language routing of the raw
+                # block text, which could execute an unintended tool.
+                return None
+            # Validate the shape before execute_task trusts it: a JSON
+            # array/string/number here crashed the turn on .get(), and
+            # a non-string name or non-dict arguments reached the
+            # registry unchecked.
+            if not isinstance(parsed, dict):
+                return None
+            name = parsed.get("name")
+            arguments = parsed.get("arguments", {})
+            if arguments is None:
+                arguments = {}
+            if not isinstance(name, str) or not name.strip() \
+                    or not isinstance(arguments, dict):
+                return None
+            return {"name": name.strip(), "arguments": arguments}
 
         # Natural language intent classification (handles "can you please open chrome", "snap left", etc.)
         routed = IntentRouter.classify_and_route(text)

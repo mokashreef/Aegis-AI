@@ -164,15 +164,15 @@ def validate_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
                     )
                 seen_ids.add(action_id.strip())
                 # Fall back on empty/whitespace labels too, not only
-                  # on missing ones: validation accepts either label
-                  # alone, so "" + a real title_ar must not persist a
-                  # blank English button (and vice versa).
-                  clean_title = title.strip() if isinstance(title, str) else ""
-                  clean_title_ar = title_ar.strip() if isinstance(title_ar, str) else ""
-                  actions.append({
-                      "id": action_id.strip(),
-                      "title": clean_title or clean_title_ar,
-                      "title_ar": clean_title_ar or clean_title,
+                # on missing ones: validation accepts either label
+                # alone, so "" + a real title_ar must not persist a
+                # blank English button (and vice versa).
+                clean_title = title.strip() if isinstance(title, str) else ""
+                clean_title_ar = title_ar.strip() if isinstance(title_ar, str) else ""
+                actions.append({
+                    "id": action_id.strip(),
+                    "title": clean_title or clean_title_ar,
+                    "title_ar": clean_title_ar or clean_title,
                     "command": command.strip(),
                     "icon": icon.strip() or "app",
                     "enabled": enabled,

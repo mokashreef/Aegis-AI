@@ -82,6 +82,12 @@ class VolumeManager:
     @classmethod
     def set_mute(cls, mute: bool) -> Dict[str, Any]:
         """Mutes or unmutes master audio output."""
+        if not isinstance(mute, bool):
+            # "false"/None/1 from a mistyped tool call are truthy or
+            # falsy by accident: "false" used to MUTE the system while
+            # reporting is_muted="false". Reject non-booleans the same
+            # way set_volume/adjust_volume reject invalid levels.
+            return {"success": False, "error": "حالة كتم الصوت لازم تكون صح أو خطأ."}
         endpoint = cls._get_endpoint()
         if not endpoint:
             return {"success": False, "error": "ما قدرت أوصل لجهاز الصوت على هذا الجهاز."}

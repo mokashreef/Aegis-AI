@@ -41,6 +41,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS document_fts USING fts5(
 """
 
 
+# A DOCX is a zip: a few MB of compressed XML can expand to gigabytes.
+# Refuse absurd uncompressed document.xml sizes before reading them into
+# RAM (real documents are far below this; upload itself is capped at
+# 50 MB compressed in the API layer).
+MAX_DOCX_DOCUMENT_XML_BYTES = 64 * 1024 * 1024
+
+
 class DocumentRAGEngine:
     """Manages document text extraction, chunking, FTS5 storage, and semantic RAG retrieval."""
 
@@ -79,7 +86,14 @@ class DocumentRAGEngine:
         elif ext in ("docx", "doc"):
             try:
                 with zipfile.ZipFile(str(file_path)) as zf:
-                    xml_content = zf.read("word/document.xml")
+                    info = zf.getinfo("word/document.xml")
+                    if info.file_size > MAX_DOCX_DOCUMENT_XML_BYTES:
+                        logger.warning(
+                            "Refusing DOCX %s: document.xml expands to %d bytes",
+                            filename, info.file_size,
+                        )
+                        return pages
+                    xml_content = zf.read(info)
                 tree = ET.fromstring(xml_content)
                 ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
                 paragraphs = []

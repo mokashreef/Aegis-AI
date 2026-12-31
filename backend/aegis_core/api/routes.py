@@ -509,11 +509,29 @@ async def update_desktop_hotkey(req: Dict[str, Any]) -> Dict[str, Any]:
     from aegis_core.settings_service import SettingsValidationError, update_settings
 
     try:
-        update_settings({"global_hotkey": new_hotkey})
+        snapshot = update_settings({"global_hotkey": new_hotkey})
     except SettingsValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    apply_error = (
+        (snapshot.get("apply_report") or {}).get("errors") or {}
+    ).get("global_hotkey")
+    if apply_error:
+        # Persisted but NOT live (e.g. registration refused on this OS):
+        # say so instead of claiming the new shortcut already works.
+        return {
+            "success": False,
+            "saved": True,
+            "hotkey": hotkey_manager.current_hotkey,
+            "requested_hotkey": new_hotkey,
+            "message": apply_error,
+            "message_en": (
+                "Shortcut saved but could not be registered on this "
+                "device yet; it will be retried on restart."
+            ),
+        }
     return {
         "success": True,
+        "saved": True,
         "hotkey": hotkey_manager.current_hotkey,
         "message": f"تم تحديث الاختصار العام إلى {hotkey_manager.current_hotkey} وانحفظ.",
         "message_en": f"Global shortcut updated to {hotkey_manager.current_hotkey} and saved.",

@@ -173,11 +173,20 @@ class OllamaProvider(LLMProvider):
                         continue
                     try:
                         chunk = json.loads(line)
+                        if not isinstance(chunk, dict):
+                            continue
                         if chunk.get("error"):
                             raise RuntimeError(f"Ollama pull error: {chunk['error']}")
                         total = chunk.get("total", 0)
                         completed = chunk.get("completed", 0)
-                        percent = round((completed / total) * 100, 1) if total > 0 else 0.0
+                        if not isinstance(total, (int, float)) or isinstance(total, bool):
+                            total = 0
+                        if not isinstance(completed, (int, float)) or isinstance(completed, bool):
+                            completed = 0
+                        percent = (
+                            round(min(100.0, max(0.0, (completed / total) * 100)), 1)
+                            if total > 0 else 0.0
+                        )
 
                         yield {
                             "status": chunk.get("status", "downloading"),
@@ -238,11 +247,23 @@ class OllamaProvider(LLMProvider):
                         continue
                     try:
                         chunk_json = json.loads(line)
+                        if not isinstance(chunk_json, dict):
+                            continue
                         if chunk_json.get("error"):
                             raise RuntimeError(f"Ollama error: {chunk_json['error']}")
                         msg = chunk_json.get("message", {})
+                        if not isinstance(msg, dict):
+                            msg = {}
                         delta = msg.get("content", "")
+                        if not isinstance(delta, str):
+                            delta = ""
                         tool_calls = msg.get("tool_calls")
+                        if (
+                            not isinstance(tool_calls, list)
+                            or not tool_calls
+                            or not isinstance(tool_calls[0], dict)
+                        ):
+                            tool_calls = None
                         finish = "stop" if chunk_json.get("done") else None
 
                         yield LLMChunk(

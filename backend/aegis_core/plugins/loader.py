@@ -23,9 +23,21 @@ from aegis_core.utils.logger import logger
 _WINDOWS_DRIVE_RE = re.compile(r"^[a-zA-Z]:[\\/]")
 
 
+# Expandable forms are not absolute as written but resolve outside
+# the plugin directory when a handler opens them: drive-relative
+# ("C:secret.txt"), home ("~/...", "~user/...") and environment
+# variables ("%USERPROFILE%\\...", "$HOME/...", "${HOME}/...").
+_EXPANDABLE_PATH_RE = re.compile(
+    r"(?:^[a-zA-Z]:(?=\S)|^~[^/\\]*(?:[/\\]|$)"
+    r"|%[^%\s]+%|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?(?:[/\\]|$))"
+)
+
+
 def _is_unsafe_path_string(value: str) -> bool:
-    """True for absolute paths or any '..' path segment (either separator)."""
+    """True for absolute/expandable paths or any '..' segment."""
     if value.startswith(("/", "\\")) or _WINDOWS_DRIVE_RE.match(value):
+        return True
+    if _EXPANDABLE_PATH_RE.search(value):
         return True
     return ".." in re.split(r"[/\\]", value)
 

@@ -103,6 +103,15 @@ class VolumeManager:
     @classmethod
     def adjust_volume(cls, delta: int) -> Dict[str, Any]:
         """Increases or decreases volume by delta percentage."""
+        if (
+            isinstance(delta, bool)
+            or not isinstance(delta, (int, float))
+            or delta != delta  # NaN
+            or delta in (float("inf"), float("-inf"))
+        ):
+            # Same validation as set_volume: "10"/None used to raise
+            # TypeError on current + delta, and True raised volume by 1.
+            return {"success": False, "error": "تغيير مستوى الصوت لازم يكون رقماً."}
         status = cls.get_status()
         if not status.get("success"):
             # get_status reports level 0 on failure, so adjusting from

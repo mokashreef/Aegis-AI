@@ -288,7 +288,7 @@ class ReminderManager:
         # 1. Arabic format: الساعة HH(:MM)? (صباحاً|مساءً|عصراً|ظهراً|بالليل)?
         m_ar = re.search(
             r"(?:الساعة|ساعة|الساعه|ساعه)\s*(\d{1,2})(?::(\d{2}))?(?!\d)\s*"
-            r"(صباحاً|صباحا|مساءً|مساء|عصراً|عصرا|ظهراً|ظهرا|بالليل)?",
+            r"(صباحاً|صباحا|مساءً|مساء|عصراً|عصرا|ظهراً|ظهرا|بالليل|فجراً|فجرا|الفجر|مغرباً|المغرب|عشاءً|العشاء)?",
             clean_text,
             re.I,
         )
@@ -302,11 +302,13 @@ class ReminderManager:
             if minute > 59 or hr > 23 or (ampm and not 1 <= hr <= 12):
                 invalid_time = True
             else:
-                if ampm in ["مساءً", "مساء", "عصراً", "عصرا", "بالليل"] and hr < 12:
+                if ampm in ["مساءً", "مساء", "عصراً", "عصرا", "بالليل",
+                            "مغرباً", "المغرب", "عشاءً", "العشاء"] and hr < 12:
                     hr += 12
                 elif ampm in ["ظهراً", "ظهرا"] and hr < 12:
                     hr += 12
-                elif ampm in ["صباحاً", "صباحا", "بالليل"] and hr == 12:
+                elif ampm in ["صباحاً", "صباحا", "بالليل",
+                              "فجراً", "فجرا", "الفجر"] and hr == 12:
                     # 12 بالليل is midnight (00:00), not noon.
                     hr = 0
                 elif not ampm and not day_offset and hr <= 11 and hr < now.hour:
@@ -341,7 +343,7 @@ class ReminderManager:
         if not target_dt and not invalid_time:
             m_bare = re.search(
                 r"\b(?:at\s+)?(\d{1,2}):(\d{2})(?!\d)\s*"
-                r"(صباحاً|صباحا|مساءً|مساء|عصراً|عصرا|ظهراً|ظهرا|بالليل)?",
+                r"(صباحاً|صباحا|مساءً|مساء|عصراً|عصرا|ظهراً|ظهرا|بالليل|فجراً|فجرا|الفجر|مغرباً|المغرب|عشاءً|العشاء)?",
                 clean_text,
                 re.I,
             )
@@ -352,9 +354,11 @@ class ReminderManager:
                 if minute > 59 or hr > 23 or (ampm and not 1 <= hr <= 12):
                     invalid_time = True
                 else:
-                    if ampm in ["مساءً", "مساء", "عصراً", "عصرا", "بالليل", "ظهراً", "ظهرا"] and hr < 12:
+                    if ampm in ["مساءً", "مساء", "عصراً", "عصرا", "بالليل", "ظهراً", "ظهرا",
+                                "مغرباً", "المغرب", "عشاءً", "العشاء"] and hr < 12:
                         hr += 12
-                    elif ampm in ["صباحاً", "صباحا", "بالليل"] and hr == 12:
+                    elif ampm in ["صباحاً", "صباحا", "بالليل",
+                                  "فجراً", "فجرا", "الفجر"] and hr == 12:
                         hr = 0
                     target_dt = _target(hr, minute)
 

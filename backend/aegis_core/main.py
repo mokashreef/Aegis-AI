@@ -297,10 +297,10 @@ class LocalAccessGuardMiddleware:
         if bind:
             hosts.add(bind)
         if "pytest" in sys.modules:
-            # Starlette's TestClient defaults to http://testserver.
+            # Starlette's TestClient defaults to http://testserver; httpx tests use base_url http://test.
             # Only ever allowed inside a test process, never in the
             # shipped daemon.
-            hosts.add("testserver")
+            hosts.update({"testserver", "test"})
         return hosts
 
     @staticmethod

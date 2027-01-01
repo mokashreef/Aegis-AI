@@ -263,6 +263,23 @@ class WindowManager:
         if os.name != "nt":
             return {"success": False, "error": "إدارة الشاشات المتعددة متاحة على ويندوز فقط."}
 
+        # Validate the side before touching the window: the final
+        # else branch centers/resizes, so an unknown side (or a
+        # non-string, which crashed on .lower() AFTER SW_RESTORE)
+        # used to move the window instead of being rejected.
+        _valid_sides = {
+            "maximize", "max",
+            "left", "snap_left", "tile_left", "left_half",
+            "right", "snap_right", "tile_right", "right_half",
+            "top", "top_half",
+            "bottom", "bottom_half",
+            "center", "centre", "middle",
+        }
+        if side is not None and not isinstance(side, str):
+            return {"success": False, "error": "اتجاه ترتيب النافذة غير صالح."}
+        if (side or "center").lower().strip() not in _valid_sides:
+            return {"success": False, "error": f"اتجاه ترتيب غير معروف: {side}."}
+
         monitors = cls.get_monitors()
         if not monitors:
             return {"success": False, "error": "ما اكتشفت أي شاشة متصلة."}

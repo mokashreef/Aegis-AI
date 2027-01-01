@@ -189,27 +189,61 @@ class AIRuntimeRouter:
                 provider.name,
                 exc,
             )
-            if (
-                provider.name in ("ollama", "openai_compatible")
-                and settings.enable_cloud_fallback
-                and not yielded_any_output
+            if yielded_any_output or provider.name not in (
+                "ollama",
+                "openai_compatible",
             ):
-                # No raw provider notice in the reply text; the chunk
-                # metadata (provider/model) carries that for the UI.
-                async for chunk in self.pollinations.generate_stream(
-                    messages=effective_messages,
-                    model="openai",
-                    temperature=temperature,
-                ):
-                    if chunk.delta:
-                        token_count += 1
-                    yield chunk
-
+                raise
+            # Fallback chain: the user's configured BYOK endpoint
+            # before the free cloud fallback. Ollama passing the
+            # probe then failing mid-stream used to skip BYOK
+            # entirely and go straight to Pollinations.
+            fallbacks = []
+            byok = getattr(self, "openai_compatible", None)
+            if (
+                provider.name == "ollama"
+                and byok is not None
+                and getattr(byok, "configured", False)
+            ):
+                fallbacks.append(byok)
+            if settings.enable_cloud_fallback:
+                fallbacks.append(self.pollinations)
+            if not fallbacks:
+                raise
+            last_exc: Exception = exc
+            for fallback in fallbacks:
+                try:
+                    async for chunk in fallback.generate_stream(
+                        messages=effective_messages,
+                        model="openai" if fallback is self.pollinations else None,
+                        temperature=temperature,
+                    ):
+                        if chunk.delta:
+                            token_count += 1
+                        if (
+                            chunk.delta
+                            or chunk.tool_call_delta
+                            or chunk.finish_reason
+                        ):
+                            yielded_any_output = True
+                        yield chunk
+                except Exception as fallback_exc:
+                    if yielded_any_output:
+                        raise
+                    last_exc = fallback_exc
+                    logger.warning(
+                        "Fallback provider '%s' failed: %s",
+                        fallback.name,
+                        fallback_exc,
+                    )
+                    continue
                 elapsed = time.perf_counter() - start_time
                 if elapsed > 0 and token_count > 0:
-                    self._last_tokens_per_second = round(token_count / elapsed, 1)
-            else:
-                raise
+                    self._last_tokens_per_second = round(
+                        token_count / elapsed, 1
+                    )
+                return
+            raise last_exc
 
     async def chat(
         self,

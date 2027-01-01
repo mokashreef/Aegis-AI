@@ -82,6 +82,34 @@ def make_thumbnail_base64(image_bytes: bytes, max_width: int = 480) -> Optional[
         return None
 
 
+def _foreground_window_bbox():
+    """(left, top, right, bottom) of the foreground window, or None.
+
+    Windows-only; returns None on other platforms or when there is no
+    foreground window, so a window-target capture can fail honestly
+    instead of silently capturing the whole desktop.
+    """
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return None
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return None
+        if rect.right <= rect.left or rect.bottom <= rect.top:
+            return None
+        return (rect.left, rect.top, rect.right, rect.bottom)
+    except Exception as exc:
+        logger.debug("Foreground window rect failed: %s", exc)
+        return None
+
+
 class ScreenCaptureEngine:
     """Captures desktop screenshots and encodes them for multimodal context in-process."""
 
@@ -99,6 +127,28 @@ class ScreenCaptureEngine:
         Saves image to local cache and returns metadata and base64 string in < 200ms.
         """
         start_time = time.perf_counter()
+        # target is part of the advertised contract ("full"/"window");
+        # it used to be ignored, so target="window" captured the whole
+        # desktop including other windows, and any unknown target
+        # silently captured everything too.
+        clean_target = str(target or "full").lower().strip()
+        if clean_target not in ("full", "window"):
+            return {
+                "success": False,
+                "error": "invalid_capture_target",
+                "message": "هدف الالتقاط لازم يكون الشاشة كاملة أو النافذة النشطة.",
+                "latency_ms": round((time.perf_counter() - start_time) * 1000, 2),
+            }
+        window_bbox = None
+        if clean_target == "window":
+            window_bbox = _foreground_window_bbox()
+            if not window_bbox:
+                return {
+                    "success": False,
+                    "error": "no_foreground_window",
+                    "message": "ما في نافذة نشطة حتى أصوّرها.",
+                    "latency_ms": round((time.perf_counter() - start_time) * 1000, 2),
+                }
         cache_dir = settings.storage_dir / "cache" / "screenshots"
         cache_dir.mkdir(parents=True, exist_ok=True)
         ext = "jpg" if image_format.upper() in ("JPG", "JPEG") else "png"
@@ -121,7 +171,11 @@ class ScreenCaptureEngine:
             _ensure_interactive_desktop()
             from PIL import ImageGrab
 
-            img = crop_region(ImageGrab.grab(all_screens=all_screens), region)
+            if clean_target == "window":
+                grabbed = ImageGrab.grab(bbox=window_bbox, all_screens=True)
+            else:
+                grabbed = ImageGrab.grab(all_screens=all_screens)
+            img = crop_region(grabbed, region)
             buf = io.BytesIO()
 
             if ext == "jpg":
@@ -164,7 +218,10 @@ class ScreenCaptureEngine:
             logger.debug("In-process screen capture failed, falling back to PowerShell: %s", exc)
 
         # 2. Secondary: External PowerShell Subprocess Fallback (restricted session safety)
-        if os.name == "nt":
+        # Full-desktop only: this script grabs the primary screen, so
+        # using it for target="window" would silently return far more
+        # than the requested window.
+        if os.name == "nt" and clean_target == "full":
             script_path = cache_dir / "_grab.ps1"
             script_content = f"""
 Add-Type -AssemblyName System.Windows.Forms

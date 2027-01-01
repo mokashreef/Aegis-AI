@@ -5,9 +5,14 @@ captured the whole desktop (including other windows) and an unknown
 target silently captured everything instead of being rejected.
 """
 
+import importlib
+
 from PIL import Image, ImageGrab
 
-from aegis_core.automation import screen_capture as sc
+# The package exports a ready ScreenCaptureEngine instance named
+# screen_capture, shadowing the submodule attribute; import the
+# module itself so monkeypatching its helpers takes effect.
+sc = importlib.import_module("aegis_core.automation.screen_capture")
 from aegis_core.automation.screen_capture import ScreenCaptureEngine
 from aegis_core.config import settings
 

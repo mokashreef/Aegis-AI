@@ -291,9 +291,31 @@ class PluginLoader:
                     logger.error("Handler '%s' not found in %s", handler_name, py_file)
                     continue
 
-                # Instantiate or wrap
+                # Instantiate or wrap. A BaseTool subclass is wrapped
+                # like a plain handler: registering handler() as-is
+                # ignored the manifest entirely, so a tool declared
+                # restricted_confirm in plugin.yaml whose class kept
+                # the read_only default executed without confirmation,
+                # and its manifest name/schema/timeout/path checks
+                # never applied. Risk is never lowered below either
+                # declaration.
                 if isinstance(handler, type) and issubclass(handler, BaseTool):
-                    tool_instance = handler()
+                    instance = handler()
+                    risk_level = (
+                        RiskLevel.RESTRICTED_CONFIRM
+                        if RiskLevel.RESTRICTED_CONFIRM
+                        in {tool_item.risk_level, instance.risk_level}
+                        else tool_item.risk_level
+                    )
+                    tool_instance = CommunityPluginTool(
+                        name=tool_item.name,
+                        description=tool_item.description,
+                        risk_level=risk_level,
+                        parameters_schema=tool_item.parameters,
+                        handler=instance.execute,
+                        plugin_dir=dir_path,
+                        timeout_seconds=tool_item.timeout_seconds,
+                    )
                 elif callable(handler):
                     tool_instance = CommunityPluginTool(
                         name=tool_item.name,

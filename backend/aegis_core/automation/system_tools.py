@@ -930,10 +930,21 @@ class SetTimerTool(BaseTool):
     }
 
     async def execute(self, duration_seconds: int, title: str = "", **kwargs: Any) -> ToolResult:
-        from aegis_core.automation.reminder_manager import reminder_manager
-
-        if duration_seconds <= 0:
+        # Validate types first: duration=True silently became a
+        # 1-second timer, a string crashed the <= comparison, and a
+        # float made a fractional timer with a broken message.
+        if (
+            isinstance(duration_seconds, bool)
+            or not isinstance(duration_seconds, int)
+            or duration_seconds <= 0
+        ):
             return ToolResult(success=False, error="مدة المؤقت يجب أن تكون أكبر من صفر.")
+        if title is None:
+            title = ""
+        if not isinstance(title, str):
+            return ToolResult(success=False, error="عنوان المؤقت لازم يكون نصاً.")
+
+        from aegis_core.automation.reminder_manager import reminder_manager
 
         item = reminder_manager.create_timer(duration_seconds=duration_seconds, title=title)
         minutes = duration_seconds // 60

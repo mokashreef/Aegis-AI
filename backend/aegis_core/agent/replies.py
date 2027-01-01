@@ -125,9 +125,11 @@ def localize_tool_text(
     if not text:
         return text
     cleaned = str(text).strip()
-    if tool_name in CONTENT_TOOLS:
-        # User content (clipboard, OCR, document answers) is never a
-        # status sentence: templates/telemetry scrubbing must not rewrite it.
+    if success and tool_name in CONTENT_TOOLS:
+        # Successful user content (clipboard, OCR, document answers)
+        # is never a status sentence: templates/telemetry scrubbing
+        # must not rewrite it. Failures fall through to localization
+        # and telemetry scrubbing below.
         return cleaned
     for pattern, ar_template, en_template in _TEMPLATES:
         match = pattern.match(cleaned)

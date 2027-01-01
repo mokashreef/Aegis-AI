@@ -385,6 +385,22 @@ class WindowManager:
         Uses active monitor work area bounds (excluding taskbar),
         or target monitor if specified.
         """
+        # Validate before touching the window: an unknown/empty side
+        # used to reach the final return only after SW_RESTORE had
+        # already un-maximized the window, and a non-string side
+        # crashed on .lower().
+        _valid_sides = {
+            "maximize", "max", "minimize", "min", "restore",
+            "left", "snap_left", "tile_left",
+            "right", "snap_right", "tile_right",
+            "top", "snap_top", "top_half",
+            "bottom", "snap_bottom", "bottom_half",
+            "center", "centre", "middle",
+        }
+        clean_side = side.lower().strip() if isinstance(side, str) else ""
+        if clean_side not in _valid_sides:
+            return {"success": False, "error": f"اتجاه ترتيب غير معروف: {side}."}
+
         if monitor is not None and monitor > 0:
             return cls.move_window_to_monitor(monitor_index=monitor, side=side, hwnd=hwnd)
 
@@ -401,7 +417,6 @@ class WindowManager:
         if not target_hwnd:
             return {"success": False, "error": "ما في نافذة نشطة حتى أرتبها."}
 
-        clean_side = side.lower().strip()
 
         # Handle simple maximize/minimize actions
         if clean_side in ["maximize", "max"]:

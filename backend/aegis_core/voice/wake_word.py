@@ -126,7 +126,12 @@ class WakeWordEngine:
                 try:
                     resp = httpx.get(url, follow_redirects=True, timeout=30.0)
                     resp.raise_for_status()
-                    dest.write_bytes(resp.content)
+                    # Atomic: a truncated final file would exist and
+                    # be non-empty, so it would never re-download and
+                    # load_models would fail on every enable forever.
+                    part = dest.with_name(dest.name + ".part")
+                    part.write_bytes(resp.content)
+                    part.replace(dest)
                     logger.info("Saved %s (%d bytes).", filename, len(resp.content))
                 except Exception as exc:
                     # Stop at the first failure: trying every remaining
@@ -181,6 +186,23 @@ class WakeWordEngine:
             self.last_error_ar = "تعذر تحميل موديلات كلمة التنبيه."
             self.last_error_en = "Could not load wake word models."
             logger.error("Failed to load wake word ONNX sessions: %s", exc)
+            # Clear partial sessions and delete the known model
+            # files: a corrupt/truncated model must not poison
+            # every future enable; the next one re-downloads.
+            self._mel_session = None
+            self._emb_session = None
+            self._classifiers = {}
+            self.is_initialized = False
+            for name in (
+                "melspectrogram.onnx",
+                "embedding_model.onnx",
+                "hey_jarvis_v0.1.onnx",
+                "alexa_v0.1.onnx",
+            ):
+                try:
+                    (self.models_dir / name).unlink(missing_ok=True)
+                except OSError:
+                    pass
             return False
 
     def reset_state(self) -> None:

@@ -61,6 +61,16 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         prefs = session_manager.get_all_preferences()
         if prefs.get("incognito_mode"):
             return {"entries": [], "note": "Incognito mode is on; visual memory is not read."}
+        # An explicit off in Settings must hold for MCP clients too;
+        # get_preference distinguishes stored False from never-set.
+        try:
+            stored = session_manager.get_preference(
+                "visual_memory_enabled", None
+            )
+        except Exception:
+            stored = prefs.get("visual_memory_enabled")
+        if stored is False:
+            return {"entries": [], "note": "Visual memory is turned off in Settings; it is not read."}
         entries = get_visual_memory_store().recall(str(arguments.get("query") or ""))
         return {"entries": entries}
     if name == "aegis_setups":

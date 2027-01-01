@@ -218,6 +218,23 @@ class AgentPlanner:
             _prefs = {}
         incognito = bool(_prefs.get("incognito_mode"))
 
+        def _visual_memory_explicitly_off() -> bool:
+            """True only when the user explicitly turned visual memory off.
+
+            The merged preferences cannot tell "never set" (default
+            False) from "turned off in Settings" (stored False), and
+            the distinction matters: an explicit "remember my screen"
+            command is the opt-in for a fresh install, but it must not
+            silently re-enable a feature the user switched off.
+            """
+            try:
+                stored = self.memory.get_preference(
+                    "visual_memory_enabled", None
+                )
+            except Exception:
+                stored = _prefs.get("visual_memory_enabled")
+            return stored is False
+
         def _persist_message(role: str, content: str) -> None:
             if not incognito:
                 self.memory.add_message(session_id=session_id, role=role, content=content)
@@ -390,6 +407,12 @@ class AgentPlanner:
                     yield event
                 return
             elif action == "visual_remember":
+                if _visual_memory_explicitly_off():
+                    content = ("الذاكرة البصرية مطفأة من الإعدادات، فما رح أحفظ شي عن شاشتك. فعّلها من الإعدادات أولاً إذا بدك." if ar
+                               else "Visual memory is turned off in Settings, so I will not save anything about your screen. Enable it in Settings first if you want it.")
+                    async for event in _finish(content):
+                        yield event
+                    return
                 if incognito:
                     content = ("وضع التخفي شغال، فما رح أحفظ شي عن شاشتك." if ar
                                else "Incognito is on, so I will not save anything about your screen.")
@@ -418,6 +441,12 @@ class AgentPlanner:
                     yield event
                 return
             elif action == "visual_recall":
+                if _visual_memory_explicitly_off():
+                    content = ("الذاكرة البصرية مطفأة من الإعدادات، فما بقرأها هلأ. فعّلها من الإعدادات أولاً إذا بدك." if ar
+                               else "Visual memory is turned off in Settings, so I will not read it now. Enable it in Settings first if you want it.")
+                    async for event in _finish(content):
+                        yield event
+                    return
                 if incognito:
                     content = ("وضع التخفي شغال، فما بقرأ الذاكرة البصرية هلأ." if ar
                                else "Incognito is on, so I will not read visual memory now.")

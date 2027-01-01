@@ -139,6 +139,32 @@ class ScreenCaptureEngine:
                 "message": "هدف الالتقاط لازم يكون الشاشة كاملة أو النافذة النشطة.",
                 "latency_ms": round((time.perf_counter() - start_time) * 1000, 2),
             }
+        # Region is a fraction of the full frame: an unknown region
+        # used to silently capture everything while claiming the
+        # region was captured, and region+window cropped the window
+        # image by full-frame fractions.
+        if region is not None and not isinstance(region, str):
+            return {
+                "success": False,
+                "error": "invalid_capture_region",
+                "message": "منطقة الالتقاط لازم تكون اسم منطقة معروف.",
+                "latency_ms": round((time.perf_counter() - start_time) * 1000, 2),
+            }
+        clean_region = (region or "").lower().strip() or None
+        if clean_region is not None and clean_region not in REGION_FRACTIONS:
+            return {
+                "success": False,
+                "error": "invalid_capture_region",
+                "message": "منطقة الالتقاط لازم تكون اسم منطقة معروف.",
+                "latency_ms": round((time.perf_counter() - start_time) * 1000, 2),
+            }
+        if clean_region is not None and clean_target == "window":
+            return {
+                "success": False,
+                "error": "capture_region_window_conflict",
+                "message": "ما بقدر أجمع منطقة من الشاشة مع التقاط النافذة النشطة.",
+                "latency_ms": round((time.perf_counter() - start_time) * 1000, 2),
+            }
         window_bbox = None
         if clean_target == "window":
             window_bbox = _foreground_window_bbox()
@@ -175,7 +201,7 @@ class ScreenCaptureEngine:
                 grabbed = ImageGrab.grab(bbox=window_bbox, all_screens=True)
             else:
                 grabbed = ImageGrab.grab(all_screens=all_screens)
-            img = crop_region(grabbed, region)
+            img = crop_region(grabbed, clean_region)
             buf = io.BytesIO()
 
             if ext == "jpg":
@@ -209,10 +235,10 @@ class ScreenCaptureEngine:
                 "thumbnail_base64": make_thumbnail_base64(raw_bytes),
                 # User-facing text is natural Arabic; latency/resolution
                 # stay in the metadata fields above, never in the reply.
-                "region": region or "full",
-                "message": "تم، صوّرت الشاشة." if not region else "تم، صوّرت المنطقة المطلوبة من الشاشة.",
-                "message_ar": "تم، صوّرت الشاشة." if not region else "تم، صوّرت المنطقة المطلوبة من الشاشة.",
-                "message_en": "Done, I captured the screen." if not region else "Done, I captured that region of the screen.",
+                "region": clean_region or "full",
+                "message": "تم، صوّرت الشاشة." if not clean_region else "تم، صوّرت المنطقة المطلوبة من الشاشة.",
+                "message_ar": "تم، صوّرت الشاشة." if not clean_region else "تم، صوّرت المنطقة المطلوبة من الشاشة.",
+                "message_en": "Done, I captured the screen." if not clean_region else "Done, I captured that region of the screen.",
             }
         except Exception as exc:
             logger.debug("In-process screen capture failed, falling back to PowerShell: %s", exc)
@@ -252,10 +278,10 @@ try {{
                     creationflags=no_win,
                 )
                 if "OK" in proc.stdout and out_path.exists():
-                    if region:
+                    if clean_region:
                         from PIL import Image
 
-                        cropped = crop_region(Image.open(out_path), region)
+                        cropped = crop_region(Image.open(out_path), clean_region)
                         cropped.save(out_path, format="PNG")
                     data = out_path.read_bytes()
                     b64 = base64.b64encode(data).decode("utf-8")

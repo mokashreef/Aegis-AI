@@ -545,7 +545,20 @@ class ReminderManager:
             ).fetchall()
 
             for r in rows:
-                item = ReminderItem(
+                # Atomic claim: only the caller that actually flips
+                # active -> completed may alert. The unconditional
+                # UPDATE let a reminder cancelled between the SELECT
+                # and here still fire (overwriting 'cancelled'), and
+                # two app instances polling the same database both
+                # alerted for the same reminder.
+                cursor = conn.execute(
+                    "UPDATE reminders SET status = 'completed' "
+                    "WHERE id = ? AND status = 'active';",
+                    (r[0],),
+                )
+                if cursor.rowcount != 1:
+                    continue
+                due_items.append(ReminderItem(
                     id=r[0],
                     title=r[1],
                     due_timestamp=r[2],
@@ -554,9 +567,7 @@ class ReminderManager:
                     remind_type=r[5],
                     status="completed",
                     created_at=str(r[7]),
-                )
-                due_items.append(item)
-                conn.execute("UPDATE reminders SET status = 'completed' WHERE id = ?;", (item.id,))
+                ))
 
         return due_items
 

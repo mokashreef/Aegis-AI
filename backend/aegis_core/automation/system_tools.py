@@ -577,6 +577,11 @@ class VolumeControlTool(BaseTool):
     }
 
     async def execute(self, action: str, level: int = 0, **kwargs: Any) -> ToolResult:
+        if not isinstance(action, str):
+            return ToolResult(success=False, error="أمر صوت غير معروف.")
+        if isinstance(level, bool) or not isinstance(level, (int, float)):
+            return ToolResult(success=False, error="مستوى الصوت لازم يكون رقماً.")
+        level = int(level)
         act = action.lower().strip()
         if act == "set":
             res = volume_manager.set_volume(level)
@@ -624,6 +629,11 @@ class BrightnessControlTool(BaseTool):
     }
 
     async def execute(self, action: str, level: int = 0, **kwargs: Any) -> ToolResult:
+        if not isinstance(action, str):
+            return ToolResult(success=False, error="أمر سطوع غير معروف.")
+        if isinstance(level, bool) or not isinstance(level, (int, float)):
+            return ToolResult(success=False, error="مستوى السطوع لازم يكون رقماً.")
+        level = int(level)
         act = action.lower().strip()
         if act == "set":
             res = brightness_manager.set_brightness(level)

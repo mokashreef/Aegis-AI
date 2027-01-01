@@ -281,6 +281,15 @@ class ListProcessesTool(BaseTool):
     }
 
     async def execute(self, filter_name: str = "", limit: int = 25, **kwargs: Any) -> ToolResult:
+        # Validate types first: filter_name=123 crashed on .lower()
+        # inside the manager, limit="25"/2.5 crashed max()/slicing,
+        # and limit=True silently returned a single process.
+        if filter_name is None:
+            filter_name = ""
+        if not isinstance(filter_name, str):
+            return ToolResult(success=False, error="فلتر اسم العملية لازم يكون نصاً.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+            return ToolResult(success=False, error="حد عدد العمليات يجب أن يكون أكبر من صفر.")
         fname = filter_name if filter_name else None
         procs = ProcessManager.list_processes(filter_name=fname, limit=limit)
         return ToolResult(success=True, data={"processes": procs, "count": len(procs)}, message=f"في {len(procs)} عملية شغالة حالياً.")

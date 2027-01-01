@@ -148,6 +148,28 @@ class ProcessManager:
         terminated = []
         errors = []
 
+        # A malformed tool call must never reach psutil: pid=True is
+        # PID 1 (bool is an int subclass) and force="false" is truthy,
+        # which would kill immediately instead of terminating gently.
+        if not isinstance(force, bool):
+            message = "خيار الإغلاق القسري لازم يكون صح أو خطأ."
+            return {
+                "success": False,
+                "terminated": [],
+                "errors": [{"pid": pid, "error": message}],
+                "message": message,
+            }
+        if pid is not None and (
+            isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0
+        ):
+            message = "رقم العملية غير صالح."
+            return {
+                "success": False,
+                "terminated": [],
+                "errors": [{"pid": pid, "error": message}],
+                "message": message,
+            }
+
         def _stop(proc: "psutil.Process", label: str) -> None:
             if force:
                 proc.kill()

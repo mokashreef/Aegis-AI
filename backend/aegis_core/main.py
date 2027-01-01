@@ -5,8 +5,10 @@ and exposes the HTTP/WebSocket gateway for native desktop interaction.
 """
 
 import asyncio
+import json
 import os
 import signal
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncGenerator
@@ -262,6 +264,94 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     wake_word_listener.stop()
 
 
+class LocalAccessGuardMiddleware:
+    """Reject browser requests that did not come from the local UI.
+
+    CORS only stops a foreign website from *reading* responses; it does
+    not stop it from *sending* them. Without this guard any page the
+    user visits could form-POST to http://127.0.0.1:8420 (toggle the
+    wake-word microphone, cancel reminders, start a model download),
+    and with DNS rebinding the same page becomes same-origin and can
+    also read memory/documents and call tools with a client-supplied
+    ``user_confirmed``. The WebSocket gateway already rejects foreign
+    origins for exactly this reason; REST now gets the same treatment:
+
+    - ``Origin`` present but not in ``settings.cors_origins`` -> 403.
+      Browsers always send Origin on POSTs and WebSocket handshakes;
+      a missing Origin means a non-browser local client.
+    - ``Host`` naming anything but this machine -> 403 (rebinding:
+      the attacker's domain resolves to 127.0.0.1 but keeps its name
+      in Host). Skipped when the user deliberately binds all
+      interfaces (``host=0.0.0.0``), where LAN access is intended;
+      the Origin check still applies there.
+    """
+
+    _LOCAL_HOSTS = {"127.0.0.1", "localhost", "tauri.localhost", "::1"}
+
+    def __init__(self, app):
+        self.app = app
+
+    def _allowed_hosts(self):
+        hosts = set(self._LOCAL_HOSTS)
+        bind = (settings.host or "").strip().lower()
+        if bind:
+            hosts.add(bind)
+        if "pytest" in sys.modules:
+            # Starlette's TestClient defaults to http://testserver.
+            # Only ever allowed inside a test process, never in the
+            # shipped daemon.
+            hosts.add("testserver")
+        return hosts
+
+    @staticmethod
+    def _hostname(host_header: str) -> str:
+        host = host_header.strip().lower()
+        if host.startswith("["):
+            return host[1:].split("]", 1)[0]
+        return host.split(":", 1)[0]
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") in ("http", "websocket"):
+            headers = {
+                k.decode("latin-1").lower(): v.decode("latin-1")
+                for k, v in scope.get("headers", [])
+            }
+            origin = headers.get("origin")
+            bind = (settings.host or "").strip().lower()
+            host = headers.get("host")
+            rejected = False
+            if origin is not None and origin not in settings.cors_origins:
+                rejected = True
+            elif (
+                host
+                and bind not in ("0.0.0.0", "::", "*")
+                and self._hostname(host) not in self._allowed_hosts()
+            ):
+                rejected = True
+            if rejected:
+                logger.warning(
+                    "Rejected non-local request: host=%s origin=%s path=%s",
+                    host, origin, scope.get("path"),
+                )
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 4403})
+                else:
+                    body = json.dumps(
+                        {"detail": "Forbidden: non-local origin or host"}
+                    ).encode("utf-8")
+                    await send({
+                        "type": "http.response.start",
+                        "status": 403,
+                        "headers": [
+                            (b"content-type", b"application/json"),
+                            (b"content-length", str(len(body)).encode("ascii")),
+                        ],
+                    })
+                    await send({"type": "http.response.body", "body": body})
+                return
+        await self.app(scope, receive, send)
+
+
 def create_app() -> FastAPI:
     """Factory creating and configuring the primary FastAPI application."""
     app = FastAPI(
@@ -279,6 +369,10 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # Added last so it runs first: foreign websites must not reach the
+    # API at all (see LocalAccessGuardMiddleware).
+    app.add_middleware(LocalAccessGuardMiddleware)
 
     # Desktop window control endpoints
     @app.post("/api/desktop/toggle")

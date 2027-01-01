@@ -241,12 +241,18 @@ async def post_chat(req: ChatRequest) -> Dict[str, Any]:
     """Non-streaming conversational endpoint."""
     session_id = req.session_id or session_manager.create_session(title="Quick Chat")
     chunks = []
+    ui_action = None
     async for event in agent_planner.execute_task(
         user_prompt=req.prompt,
         session_id=session_id,
         user_confirmed=req.user_confirmed,
     ):
-        if event.get("type") == "token":
+        if event.get("type") == "ui_action":
+            # The planner relies on the client to actually start/clear
+            # the chat; dropping this event left REST clients with a
+            # reply claiming it happened and no way to act on it.
+            ui_action = event.get("action")
+        elif event.get("type") == "token":
             chunks.append(event.get("delta", ""))
         elif event.get("type") == "confirmation_required":
             # A restricted tool was NOT executed and is waiting for
@@ -266,6 +272,7 @@ async def post_chat(req: ChatRequest) -> Dict[str, Any]:
             return {
                 "session_id": session_id,
                 "content": event.get("full_content", "".join(chunks)),
+                "ui_action": event.get("ui_action") or ui_action,
                 "plan": event.get("plan"),
                 "step_results": event.get("step_results"),
                 "latency_ms": event.get("latency_ms"),

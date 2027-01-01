@@ -428,9 +428,17 @@ class DocumentRAGEngine:
                 first_doc = all_docs[0]
                 chunks = self.query_chunks(query="", doc_id=first_doc["id"], top_k=3)
 
-        doc_name = (chunks[0].get("filename") or "المستند") if chunks else "المستند"
+        # Chunks may span several documents (no doc_id named): label
+        # every excerpt with its own file. Naming them all after the
+        # first chunk's document misattributed content -- and page
+        # numbers -- of document B to document A in the grounded
+        # answer and in the returned sources.
+        doc_names = sorted({
+            c.get("filename") or "المستند" for c in chunks
+        }) if chunks else ["المستند"]
+        doc_name = doc_names[0] if len(doc_names) == 1 else None
         excerpts_text = "\n\n".join(
-            f"--- [مقتطف من الصفحة {c.get('page', 1)}]:\n{c.get('content', '')}"
+            f"--- [{c.get('filename') or 'المستند'} — مقتطف من الصفحة {c.get('page', 1)}]:\n{c.get('content', '')}"
             for c in chunks
         )
 
@@ -455,7 +463,7 @@ class DocumentRAGEngine:
             "Do not hallucinate facts outside the excerpts. Mention specific page numbers where relevant."
         )
         user_prompt = (
-            f"Document Excerpts from '{doc_name}':\n\n"
+            f"Document Excerpts from {', '.join(repr(n) for n in doc_names)}:\n\n"
             f"{excerpts_text}\n\n"
             f"---\n"
             f"User Question: {query}\n"
@@ -498,6 +506,7 @@ class DocumentRAGEngine:
             full_answer = failure_message
         sources = [
             {
+                "filename": c.get("filename"),
                 "page": c.get("page", 1),
                 "chunk_index": c.get("chunk_index", 0),
                 "snippet": c.get("content", "")[:140] + "...",
@@ -511,7 +520,11 @@ class DocumentRAGEngine:
             "answer": full_answer,
             "error": failure_message,
             "doc_id": doc_id or (chunks[0].get("doc_id") if chunks else None),
+            # Single name only when every excerpt came from one file;
+            # multi-document answers list them all instead of naming
+            # just the first document.
             "filename": doc_name,
+            "filenames": doc_names,
             "sources": sources,
             "chunks_retrieved": len(chunks),
         }
